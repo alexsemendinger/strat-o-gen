@@ -45,13 +45,22 @@ python3 generate_card.py --id thomafr04 2000             # pick one by ID
 python3 generate_card.py --team NYA --year 1927          # printable team sheet
 ```
 
-The only dependency is Flask (pure Python — no compilers, no native
-libraries, installs cleanly on Windows). Player statistics and league
-averages come from the bundled [Lahman database](https://sabr.org/lahman-database/)
-(`data/lahman/*.csv.gz`), so no internet connection or scraping is needed.
+The only runtime dependency is Flask. The app works offline with the
+bundled [Lahman database](https://sabr.org/lahman-database/), a small
+[Gold Glove extract](data/lahman/README.md), and verified
+[Retrosheet splits and pitcher workloads](data/retrosheet/README.md).
+There are no additional setup steps for the historical data.
 
 ## What you get
 
+- **36 sample cards** in six groups. Try Shohei Ohtani as both a batter
+  and a pitcher in 2022, or compare seasons with the year picker and arrows.
+  Each selection generates both sides from the same stats as a search.
+- **Actual vs. basic vs. advanced** in one table. On the advanced side,
+  open **Compare by opponent hand** to see the counts behind each grid
+  when play-by-play is available. For example, Aaron Judge hit 16 homers
+  against lefties and 42 against righties in 2024. The card reproduces
+  both totals to the nearest homer.
 - **Name autocomplete:** start typing and pick the player (career span and
   position shown; "Griffey Jr.", "A.J. Pierzynski" and curly apostrophes
   work). Pitchers default to their pitcher card; two-way seasons (Ruth
@@ -67,9 +76,11 @@ averages come from the bundled [Lahman database](https://sabr.org/lahman-databas
   Power-N/W rating, topped by the advanced ratings (error numbers, arms,
   bunting, hit & run, hold, wp/bk, endurance).
 - **An honesty table for each side:** what the card produces over the
-  season's plate appearances (batters faced), against a league-average
-  opponent, vs. what actually happened (hits, HR, BB, SO, ...; the
-  advanced side is share-weighted and includes HBP).
+  season's effective plate appearances (or batters faced) against a
+  league-average opponent, alongside the actual counts. Advanced projections
+  use the printed matchup percentages and include HBP. The individual
+  matchup tables use the actual number of opportunities on each side,
+  so rounding can produce small differences.
 - **Warnings** in plain English whenever the card can't fully capture the
   season (see *Known limitations* below) or the era's data is incomplete.
 - **Team sets:** every card for a team-season (see *Team sets*).
@@ -124,9 +135,10 @@ League rates are computed per year and league from the Lahman data (all
 eras, including the Negro Leagues), so a 1908 card and a 2019 card are
 built against their own run environments. Rates are per effective PA
 (AB + BB − IBB + HBP + SF); for pitchers that means batters faced less
-intentional walks and sacrifice hits (`simulate.pitcher_effective_pa`;
-where pitching SH or batters faced weren't recorded, a per-league factor
-from the Pitching table stands in). Pitcher cards additionally carry the
+intentional walks and sacrifice hits. The verified play-by-play supplies
+missing sacrifice totals for qualifying seasons. Otherwise
+`simulate.pitcher_effective_pa` estimates them using each stint's own league.
+Pooled leagues use the same pool of hitters and pitchers. Pitcher cards additionally carry the
 standard 30-chance X-chart block (defense-dependent results, yielding
 X_SINGLE_RATE = 4.1 singles per 30 with average defense, fitted to the
 real cards — see below), shrunk
@@ -137,9 +149,10 @@ c 3 / cf 3 / 1b 2 / lf 2 / p 2 / rf 2, as 42 of the 47 official real
 pitcher grids print it (the other five are bigger relief blocks containing
 it) — laid
 out like one of the 32 distinct real layouts; a shrunken block keeps the
-closest exact-sum share of each fielder. 2B/3B allowed aren't
-recorded, so a pitcher's non-HR hits follow the league's 1B/2B/3B mix,
-with the X singles taken out of his singles.
+closest exact-sum share of each fielder. Where the play-by-play matches, the generator uses the pitcher's
+actual doubles and triples allowed on both sides. It fits them into the
+hits left after home runs and X-chart singles. Elsewhere, non-HR hits
+follow the league's 1B/2B/3B mix with the X singles taken out of singles.
 
 This formula was validated against real cards: hand-counting Barry Bonds's
 2001 card gives 22 HR / 41 BB / 12 K chances; the formula predicts 21.8 /
@@ -228,17 +241,69 @@ average opposing grid:
 grid_chances = (2 × player_rate_in_matchup − league_rate_in_matchup) × 108
 ```
 
-- **Splits** (`stratogen/platoon.py`). Lahman has no platoon data, and one
-  season of an individual's split is mostly noise anyway, so every player
-  gets the league-average platoon effect for his hand: one documented
-  table of same-/opposite-hand ratios (a lefty hitter vs lefties strikes
-  out 1.22× and homers 0.76× as often). Switch hitters always bat
-  opposite-handed and have no individual split. Matchup league rates come
-  from each league-year's handedness (share of batters faced by LHP; L/R/
-  switch share of PA), renormalized so their mix is exactly the league
-  line; the player's split is renormalized so his share-weighted mix is
-  exactly his line.
-- **Printed percentages.** Batters face lefties at the league's LHP share,
+### Historical matchups
+
+The web app, team sets and CLI use the same pipeline in `stratogen/service.py`.
+The [offline extracts](data/retrosheet/README.md) cover American, National
+and Federal League seasons from 1907 through 2025. They contain 106,510
+verified full-season lines. **69,312 qualify for individual splits** after
+requiring 50 effective opportunities and a nonzero printed percentage
+against each hand. This includes all 2,333 eligible batter and pitcher
+seasons in 2024–25. The opposing hand for a pitcher is the side from
+which the batter hit.
+
+- The importer checks counts against Lahman. A mismatched season, a stint
+  that differs from the whole season, a very small sample or missing data
+  uses the league model. The advanced side says which source it uses.
+  Some games through 1968 include reconstructed plays. Before 1955 walks
+  include intentional walks. In 1908–30 and 1939 sacrifice flies counted
+  as sacrifices and are removed with bunts.
+- Rounding the two percentages can change the weighted season line.
+  `stratogen/splits.py` preserves the gap between left and right rates and
+  centers them on the season total. With fewer than 50 opportunities on
+  the smaller side the gap is blended toward the league model in proportion
+  to sample size. A 20-opportunity side gets 40% of the observed effect.
+- The other card alone can produce more of an outcome than the player
+  had against that hand. Where possible the generator moves chances
+  between grids to keep the season total. It protects batter home runs
+  when reducing other hits and budgets for pitcher N-HR before placing X
+  singles. Very crowded grids can still need a narrower split or scaling.
+  HBP uses a pair of whole chances chosen for both the season and the
+  individual matchups.
+- On matching official cards, the mean absolute miss in printed left-side
+  percentage fell from **5.07 to 0.91 points** across 19 hitters (26 cards,
+  each player weighted once), and **3.17 to 1.17** across 12 pitchers.
+  Power agrees on **48/52** labels, up from 44/52 for the same players
+  with league splits. All categories meet the shared 0.002-per-PA bar
+  against the printed sides. See `tests/test_historical_splits.py`.
+
+Run `python3 tools/split_sweep.py` to measure how closely the generated
+grids reproduce the 2024–25 matchups. The check covers **1,062 batter
+and 1,271 pitcher seasons** with usable splits. It also validates the
+layout of both sides of every card. For each opposing hand, multiply
+the card's expected rate by the actual opportunities, then sum absolute
+errors and divide by total opportunities. Lower numbers mean a closer
+match to the season that supplied the data. This measures reconstruction
+and says nothing about future performance.
+
+| Absolute error per 1,000 opportunities | Hits | 2B | 3B | HR | Walks | Strikeouts |
+|---|---:|---:|---:|---:|---:|---:|
+| Batters, league model | 15.16 | 7.67 | 2.25 | 5.45 | 10.57 | 18.30 |
+| Batters, recorded splits | 2.52 | 1.58 | 1.21 | 0.38 | 2.25 | 2.66 |
+| Pitchers, league model | 18.71 | 12.75 | 3.98 | 8.05 | 13.78 | 22.61 |
+| Pitchers, recorded splits | 1.27 | 2.23 | 1.42 | 2.77 | 1.82 | 1.51 |
+
+### League model and shared rules
+
+- **Estimated splits.** When individual splits are unavailable the
+  generator uses the league-average platoon effect for that hand. A lefty
+  hitter vs lefties strikes out 1.22× and homers 0.76× as often. Switch
+  hitters bat opposite-handed with no modeled individual split. Each
+  league-year's left/right/switch mix weights matchup rates so they
+  reproduce the league line. The bare `generate_advanced_*` functions
+  use this model unless supplied with observed counts. Use
+  `service.make_cards` for automatic data selection.
+- **Estimated percentages.** Batters face lefties at the league's LHP share,
   part-time righties more (platoon players start against lefties) unless
   they started most of the games they played (a regular who was hurt,
   called up or traded isn't platooned: games started / played from
@@ -253,7 +318,8 @@ grid_chances = (2 × player_rate_in_matchup − league_rate_in_matchup) × 108
   pitchers (4.3 leave-one-out).
 - **Power N/W**, per batter grid: W below 1.35% HR per PA (capped at 1.35×
   the league rate in low-HR eras), and always when the N formula would
-  clamp. Matches 60 of the 68 labels on the real cards. A pitcher grid's
+  clamp. Using league estimates, this matches 60 of 68 reference labels.
+  A pitcher grid's
   N-HR is a `SINGLE**` for a W batter, so a W grid carries all of the
   batter's homers (2 × rate × 108): it never clamps, so a 0-HR season is
   exact.
@@ -274,15 +340,12 @@ grid_chances = (2 × player_rate_in_matchup − league_rate_in_matchup) × 108
 
 `tests/test_platoon.py` holds generated advanced cards to at least the
 basic card's accuracy on the archetypes, and to at least the real advanced
-cards' accuracy on the corpus. Hitters' home runs are exact on every
-generated advanced card; the price is paid by HR-stingy pitchers. Since W
-hitters bring their own homers, no pitcher can allow fewer than
-lg_HR × (1 + w) / 2 per PA (basic floor: lg_HR / 2). In play, Maddux 1995
-gives up 1.5% HR per batter faced against his real 1.0% (basic card:
-1.3%), with a warning. PA-weighted over every player in the league, HR error still
-falls: 2024 AL 0.0006 → 0.0003 per PA; 1995 NL 0.0009 → 0.0005; 1930 AL
-0.0010 → 0.0007. The exception is dead-ball 1913 AL, 0.0004 → 0.0005. The
-real SOM pitcher cards don't seem to compensate for W hitters at all,
+cards' accuracy on the corpus. The advanced grids protect batter home runs and
+allow genuine zero-homer hitters. Pitchers who allowed very few home
+runs face a floor. Since W hitters bring their own homers, a pitcher
+cannot allow fewer than lg_HR × (1 + w) / 2 per PA in that matchup
+(basic floor is lg_HR / 2). The generator warns about these misses.
+The real SOM pitcher cards don't seem to compensate for W hitters at all,
 which leaves their pitchers' HR inexact in play.
 
 ## Known limitations (shared with official cards)
@@ -304,9 +367,9 @@ explicitly** about what it can't. The real-card benchmark shows official
 cards have exactly the same behavior.
 
 Other simplifications:
-- Advanced-side platoon splits are league norms for the player's hand,
-  not his actual split (Lahman has none; official advanced cards print
-  actual, very noisy splits).
+- League splits remain estimates wherever the historical data cannot
+  establish a complete matching season. For example, the 1927 events show
+  90 strikeouts for Babe Ruth and Lahman records 89.
 - Fielding ratings (1-5 per position, printed on the card header) are
   computed from range factor, fielding percentage, and catcher
   caught-stealing rates vs same-position/same-season peers in comparable
@@ -315,15 +378,17 @@ Other simplifications:
   samples. Pitchers' range is chances per nine innings, so relievers and
   starters share one scale. Every position played is listed, as on real
   cards. Agreement with every range rating printed on the real cards:
-  basic sides (14 fixtures + the dated JSON cards) 37/80 exact, 69/80
-  within ±1; advanced sides 23/62 exact, 50/62 within ±1; pitchers 10/17
-  exact (leave-one-out 10/17), 15/17 within ±1. Box-score stats can't see
-  range a fielder never reaches or scouting judgment (Judge's rf-1,
-  LeMahieu's 2b-1, Virdon's cf-1 in nine of eleven seasons, read as
-  average here), nor why some relievers print 4 on average box scores
-  (Mingori 1973, Reed 2017). Re-fitting the position players' weights or
-  the pitchers' threshold on the larger corpus didn't beat the current
-  fit (per player, and leave-one-out for pitchers).
+  basic sides (14 fixtures + dated JSON cards) **43/80 exact, 73/80
+  within one** and advanced sides **27/62 exact, 54/62 within one**.
+  Pitchers remain 10/17 exact and 15/17 within one. A player with fewer
+  than 15 games in an unfamiliar defensive role across three seasons
+  gets a 4 if he has at least 15 games elsewhere. A Gold Glove at that
+  position in the current or preceding four seasons can improve a 3 or
+  worse by one grade. The award alone helps just two players in the
+  sample. Across 34 position players the mean absolute error dropped
+  from 0.581 to 0.522 grades (0.537 refitting with each player held out).
+  Box scores still miss scouting judgments, including some elite fielders
+  and relievers rated 4 on otherwise average numbers.
   Before 1954 the fielding data has no AL/NL corner-outfield split: the
   bundled Appearances table names the spots a player actually played
   (games in left, center and right), and each spot is rated on his
@@ -453,41 +518,37 @@ holding decisions.
 
 ## Advanced-side ratings
 
-`stratogen/advanced_ratings.py` computes, from the Lahman data, the extra
-ratings printed on the *advanced* side of real cards, each calibrated
-against the official JSON transcriptions (the four unofficial pitchers are
-weak evidence only; the Sewell HOF composite and the undated McDaniel are
-excluded). Entry points: `advanced_batter_ratings` /
-`advanced_batter_header_lines` and `advanced_pitcher_ratings` /
-`advanced_pitcher_header_lines`, producing lines like `cf-1(+2) e7`,
-`c-3(0) e1, T-1-7(pb-4)`, `bunting-D`, `hit & run-C`, `pitcher-2 e15`,
-`starter(6) relief(3)/N`, `hold -4`, `wp-18`, `bk-4`; the app prints them
-on the advanced side (`stratogen/service.py`). Agreement below is with the
-19 official cards they were fitted on, and "held out" with the 19
-advanced sides transcribed since (`test_held_out_cards_agreement`);
-enforced by `tests/test_advanced_ratings.py`; "LOO" = leave-one-out.
+`stratogen/advanced_ratings.py` uses Lahman and Retrosheet to estimate
+the extra ratings printed on the *advanced* side.
+The app displays them in the card header. The comparisons below use the
+dated official JSON transcriptions. The first 19 advanced sides were the
+original calibration sample and the next 19 are shown separately for
+ratings that still use that fit. Where both sets informed a change the
+table gives the combined results and available leave-one-player-out
+(LOO) checks. The undated and Hall of Fame composite cards are excluded.
+The four unofficial pitchers supply weaker checks only.
 
 | Rating | Basis | Agreement |
 |---|---|---|
 | Error `eN` (fielders) | Errors per full game × season length (154/162): an absolute rate, not peer-relative. Cameo positions pool two prior seasons, then are floored at 2× the league rate; catchers net out 0.055 throwing errors per steal attempt | 11/19 exact, 16/19 within 1, all within 3; held out 10/19, 16/19 (Ramos 2010, a 21-game catcher with no errors, prints e8) |
 | Error `eN` (pitchers) | Errors per 9 IP × season length | 7/7 exact (unofficial 4/4 within 1); held out 3/4, 4/4 within 1 |
-| Outfield arm `(±N)` | Assists vs expectation, standardized among the season's regular outfielders (lower = stronger) | 2/6 exact, 4/6 within 1 (LOO 1/6, 4/6); held out 1/17, 9/17 — reputation arms that deterred runners (Harper −4, Cespedes −5) read as average |
+| Outfield arm `(±N)` | Position-adjusted assists relative to each year's regulars, combining up to three seasons weighted by the square root of expected assists | 8/23 exact, 18/23 within one, up from 3 and 13. Player-weighted mean error 1.00 vs 1.97. LOO refitting both slope and window gives 1.14. Judge 2024 still reads 0 vs −4. |
 | Catcher arm `c-N(±N)` | Caught-stealing % vs league (assists when steals weren't recorded) | 1/2 exact, 2/2 within 1; held out: Ramos 2010 prints −1, ours +1 |
-| Catcher `T-1-N` | 7 + 2 × arm — **not grounded**, meaning unconfirmed | 1/2 exact; Ramos 2010 prints T-1-12 with arm −1, so the formula is wrong |
+| Catcher `T-1-N` | 7 + 2 × arm. The app flags this as a rough estimate | 1/2 exact in the original sample. Ramos 2010 prints T-1-12 with arm −1, contradicting this rule. |
 | Passed balls `pb-N` | Passed balls per season ÷ 4 | 2/2 exact |
 | Bunting A-D | Sacrifice hits vs league expectation (+3 pseudo-bunts) | 12/12 exact (LOO 9/12, 12/12 within 1); held out 11/19, 18/19 within 1 |
 | Hit & run A-D | Strikeout rate vs league (contact) | 12/12 exact (LOO 11/12, 12/12 within 1); held out 14/19, 19/19 within 1; A cut unfitted |
 | Pitcher `wp-N` | Wild pitches per 216 IP | 6/7 exact, 7/7 within 1; held out 4/4 |
 | Pitcher `bk-N` | Balks per 300 IP | 6/7 exact, 7/7 within 1; held out 4/4 |
-| Pitcher `hold ±N` | **No Lahman basis** (no steals are charged to pitchers): handedness prior, LHP −3 / RHP 0 | 3/7 exact, 4/7 within 1 (LOO 2/7, 4/7); held out 1/4 (Choate 2014, a lefty, prints +5) |
-| Pitcher bunting | Own sacrifice bunts vs pitchers' league rate; no plate appearances → C | 7/7 exact; held out 3/4 |
-| `starter(N)` | Estimated innings per start, shrunk toward a spot-starter prior | 5/5 exact (LOO 3/5, 5/5 within 1); held out 0/2: Drysdale 1965 prints 8, Cuellar 1971 9, ours 7 (workhorses with 20+ complete games outrun innings per start) |
-| `relief(N)` | Innings per relief outing; pitchers who also start get ⌈starter/2⌉ | 5/5 exact; held out 2/4, 4/4 within 1 (Drysdale's 2 relief games print no rating, ours 4) |
-| `relief(N)/X` suffix | Inferred closer rating: N without saves, else ⌊1.7 ln SV⌋ — **weakly grounded** | 5/5 exact (one card constrains it); held out 2/3, 3/3 within 1 (Gossage 1982's 30 saves print 6, ours 5) |
+| Pitcher `hold ±N` | Steal success and frequency with runners aboard relative to the season, stabilized with one prior attempt. Falls back to LHP −3 / RHP 0 | 6/11 exact, 8 within one. Mean absolute error 0.91, LOO 1.18 vs 2.27 for handedness alone. Choate 2014 still reads +1 vs +5. |
+| Pitcher bunting | Own sacrifice bunts vs pitchers' league rate. No plate appearances gives C | 7/7 exact, then 3/4 |
+| `starter(N)` | Typical outing for a primary starter from median outs per start, shrunk toward a four-start prior. Season IP estimates for secondary starters or missing data | 7/7 exact including Drysdale 1965 (8) and Cuellar 1971 (9) |
+| `relief(N)` | Upper quartile of relief outing length, mean as fallback. Dual-role pitchers get ⌈starter/2⌉ | 9/9 exact. Both sides agree on roles with all 32 dated official pitcher sides. Secondary roles require two starts or three relief outings. |
+| `relief(N)/X` suffix | N without saves, otherwise nearest integer to 1.7 ln SV capped at 6 | 8/8 exact. Only Mendoza (6 saves, /3) and Gossage (30, /6) constrain the scale. |
 
 Range (1-5), stealing and running come from `fielding.py` and
 `ratings.py` (see *Known limitations* for their agreement on every real
-card; on these advanced sides range is 16/34 exact, 31/34 within 1). The stealing detail (`*2-6,9/- (15-12)`) is parsed
+card; on these advanced sides range is 19/34 exact, 32/34 within 1). The stealing detail (`*2-6,9/- (15-12)`) is parsed
 (`parse_stealing_detail`) but not generated: the corpus doesn't pin down
 its meaning.
 
@@ -503,6 +564,9 @@ Start Strat-O-Gen.vbs   Windows double-click launcher (minimized window)
 stratogen/
   service.py            The one card pipeline (web, CLI, team sets): both
                         sides, warnings, honesty tables, team sets, files
+  examples.py           Curated sample selections
+  splits.py             Verified matchup counts, rounding and rate balancing
+  pitcher_usage.py      Verified pitching workloads and baserunning data
   model.py              Card data model, chance accounting, validation
   card_text.py          Parser/serializer for the plain-text card format
   card_json.py          JSON transcriptions: loader (both sides) + export
@@ -521,12 +585,15 @@ stratogen/
                         tables, printable sheets
 data/
   lahman/               Bundled Lahman database (gzipped CSVs)
+  retrosheet/           Verified split and pitching extracts, build instructions
   real_cards/           Transcribed real cards = ground truth fixtures
     *.txt               14 cards in the plain-text format
     transcriptions/     73 more in JSON: 108 sides (basic + advanced, symbols)
 tests/                  pytest suite (parser, data, benchmark, platoon, app,
                         CLI, service)
 tools/
+  retrosheet.py         Rebuild the two offline extracts from local events
+  split_sweep.py        Compare reconstructed matchups with the league model
   validate_card.py      Check new real-card transcriptions (structure, record, bars)
   claim_card.py         Claim a card before transcribing (parallel hunters)
   engine_sweep.py       Engine vs all 248 AL/NL league-seasons (README table)
@@ -553,6 +620,9 @@ outfield spots for seasons without split fielding (before 1954).
 without it the new season's outfielders are still listed at the spots
 they played (from Appearances) but rated on their combined outfield line.
 The app's year bound updates automatically from the data.
+You can also refresh the [optional AwardsPlayers.csv](data/lahman/README.md)
+and [Retrosheet extracts](data/retrosheet/README.md). New seasons without
+these supplements still work using the league model.
 
 ## Credits
 
@@ -561,3 +631,7 @@ The app's year bound updates automatically from the data.
 - Card-formula reverse engineering builds on Bruce Bundy's community
   research (somworld.com / cba-bb.net).
 - Statistics: the Lahman Baseball Database (SABR), CC BY-SA 3.0.
+
+The information used here was obtained free of charge from and is
+copyrighted by Retrosheet. Interested parties may contact Retrosheet at
+"www.retrosheet.org".

@@ -1,0 +1,72 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 600 300" fill="#0d3834">
+  <!-- Evening at the park. Reuse one grandstand for both foul lines. -->
+  <defs>
+    <linearGradient id="sky" x2="0" y2="1">
+      <stop stop-color="#336859"/><stop offset=".41" stop-color="#f8c274"/>
+    </linearGradient>
+    <linearGradient id="shade">
+      <stop stop-color="#103d36"/><stop offset=".5" stop-color="#103d36" stop-opacity="0"/>
+    </linearGradient>
+    <pattern id="lamps" width="6" height="6" patternUnits="userSpaceOnUse">
+      <circle cx="3" cy="3" r="2.25" fill="#fff5c0"/>
+    </pattern>
+    <pattern id="crowd" width="23" height="7" patternUnits="userSpaceOnUse">
+      <path stroke="#d2ae6d" stroke-width="2" d="M3 2h2m3 4h2M15 1h2"/>
+      <path stroke="#62927a" stroke-width="2" d="M0 6h2m8-4h2m2 4h3m2-3h2"/>
+      <path stroke="#d7683d" stroke-width="2" d="M19 7h3M6 3h2"/>
+    </pattern>
+    <pattern id="lawn" width="56" height="8" patternUnits="userSpaceOnUse" patternTransform="skewX(-52)">
+      <rect width="28" height="8" fill="#8daa63"/>
+    </pattern>
+    <g id="tower">
+      <path d="M2 100 6 4h6l3 96M4 78l10-15-9-12 8-12-8-12 8-13" fill="none" stroke="#0d3834" stroke-width="2"/>
+      <rect x="-17" y="-14" width="52" height="28"/>
+      <path d="M-15-12h48v24h-48z" fill="url(#lamps)"/>
+    </g>
+    <path id="stands" d="M0 62 185 119l-1 24L0 180z"/>
+    <g id="wing">
+      <use href="#tower" transform="translate(77 34) skewY(10)"/>
+      <use href="#tower" transform="translate(156 76) scale(.52) skewY(10)"/>
+      <path d="M0 50 191 119l-3 12L0 98zM0 160l224-23v8L0 191z"/>
+      <use href="#stands" fill="url(#crowd)"/>
+      <path d="m0 54 196 65L0 66zm0 56 185 20L0 127zm0 36 188-10L0 156z"/>
+      <path fill="none" stroke="#deb773" stroke-width="2" d="m0 108 184 21M0 143l184-9"/>
+      <path d="M0 56h22v112H0zm66 19h12v80H66zm53 19h8v53h-8zm37 11h5v41h-5z"/>
+      <path d="M129 81v75" stroke="#ffd480" stroke-width="2"/>
+    </g>
+    <g id="flag">
+      <path d="M0 42V0" stroke="#103d36" stroke-width="2"/>
+      <path d="M1 0q10 5 29 2L1 12z" fill="#c74d31"/>
+    </g>
+  </defs>
+  <path fill="url(#sky)" d="M0 0h600v300H0z"/>
+  <circle cx="383" cy="87" r="64" fill="#ffe3a0"/>
+  <path fill="#f8d08b" d="M246 57h147l-62-5-18-6-35 6zm158-18h124l-49-5-13-4-17 4zm-35 45h146l-37-4-9-5-35 5z"/>
+  <path fill="#966642" d="M167 118h24V83h18V60h14V48h4v12h9v39h12V77h18V38h2v35h9v26h16V86h8V63h9V46h2v17h4v31h22v10h20V86h11v36h22V90h20V70h7V59h2v11h5v28h13V88h17V68h7V51h3v17h8v44h16V60h6V45h5V24h2v21h5v15h7v76H167z"/>
+  <path fill="#30594b" d="M194 142V93h47V81h7V68h2v13h6v36h23V79h8V60h9v19h4v29h13V87h18v26h64V92h12V80h6v28h14V46h4V36h5V13h2v23h4v10h4v60h7V83h13v7h22V63h29v79Z"/>
+  <use href="#flag" x="354" y="54"/>
+  <path d="M126 119h450v54H126z"/>
+  <path d="M126 120h450v25H126z" fill="url(#crowd)"/>
+  <rect x="300" y="93" width="110" height="58" rx="2"/>
+  <g fill="none" stroke="#ccaa72">
+    <path d="M305 98h100v32H305zM305 108h100M305 119h100m-75-32v43m65-32v32"/>
+    <path stroke-dasharray="1.4 7" stroke-width="4" d="M333 103h62m-62 10h62m-62 11h62"/>
+    <path stroke-width="3" d="M308 113h15m-15 11h15m76-11h3m-3 11h3"/>
+  </g>
+  <use href="#wing" x="0"/>
+  <use href="#wing" transform="translate(710) scale(-1 1)"/>
+  <path d="M0 300v-99l220-59h270l220 59v99Z"/>
+  <path d="M0 300v-82l220-62h270l220 62v82Z" fill="#d98754"/>
+  <g fill="#78a163"><path id="grass" d="M0 300v-73l230-66h250l230 66v73Z"/></g>
+  <use href="#grass" fill="url(#lawn)"/>
+  <path d="M355 273 226 224q129-62 258 0z" fill="#dd965c"/>
+  <path d="M355 260 254 224l101-27 101 27z" fill="#78a163"/>
+  <ellipse cx="355" cy="223" rx="21" ry="6" fill="#dd965c"/>
+  <ellipse cx="355" cy="268" rx="36" ry="12" fill="#dd965c"/>
+  <path d="m36 154 319 115 319-115M351 222h8" fill="none" stroke="#fff5c0" stroke-width="2"/>
+  <path d="m355 191 9 3-9 3-9-3zm-119 34 9-3 9 3-9 3zm220 0 9-3 9 3-9 3zm-106 40h10v4l-5 3-5-3z" fill="#fff5c0"/>
+  <path d="M0 188 355 312 710 188v123H0Z"/>
+  <path d="M0 193 355 320 710 193v123H0Z" fill="url(#crowd)"/>
+  <path d="M0 219 300 318h-60L0 249zm710 0L410 318h60l240-69Z"/>
+  <path d="M0 0h600v300H0z" fill="url(#shade)"/>
+</svg>

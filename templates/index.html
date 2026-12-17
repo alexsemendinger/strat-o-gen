@@ -14,74 +14,130 @@
 <a class="skip-link" href="#main">Skip to the card maker</a>
 <div id="app">
   <header class="masthead">
-    <h1>Strat-O-Matic<span class="star" aria-hidden="true">&#9733;</span>Card Maker</h1>
-    <p class="subtitle">Game-ready cards for any player or team, {{ first_year }}&ndash;<span class="max-year">{{ max_year }}</span></p>
+    <h1>
+      <svg aria-hidden="true" class="logo" viewBox="0 0 56 56">
+        <path d="M28 1 55 28 28 55 1 28Z" fill="currentColor"/>
+        <g transform="rotate(30 28 28)">
+          <circle cx="28" cy="28" r="19" fill="#fff9e9" stroke="currentColor" stroke-width="2.5"/>
+          <path d="M17 13q12 15 0 30M39 13q-12 15 0 30" stroke="#bb4629" fill="none" stroke-width="1.6"/>
+          <path d="M17 13q12 15 0 30M39 13q-12 15 0 30" stroke="#bb4629" fill="none" stroke-width="5" stroke-dasharray="1.4 3"/>
+        </g>
+      </svg>
+      <span>Strat-O-Gen</span>
+    </h1>
+    <div class="modes" role="tablist" aria-label="What to make">
+      <button type="button" role="tab" id="tab-card" aria-controls="panel-card" aria-selected="true">
+        <svg aria-hidden="true" class="icon" viewBox="0 0 24 24"><rect x="4" y="2" width="16" height="20" rx="2"/><path d="M8 14c0-4.2 8-4.2 8 0M8 18h8"/><circle cx="12" cy="7.5" r="2"/></svg>
+        One card
+      </button>
+      <button type="button" role="tab" id="tab-team" aria-controls="panel-team" aria-selected="false" tabindex="-1">
+        <svg aria-hidden="true" class="icon" viewBox="0 0 24 24"><rect x="6" y="6" width="12" height="16" rx="1.5"/><path d="m2 18-1-14 9-1M22 18l1-14-9-1M9 11h6M9 15h6"/></svg>
+        Team set
+      </button>
+    </div>
   </header>
 
   <p id="status" class="status" role="status" aria-live="polite" hidden></p>
-
-  <div class="modes" role="tablist" aria-label="What to make">
-    <button type="button" role="tab" id="tab-card" aria-controls="panel-card" aria-selected="true">One card</button>
-    <button type="button" role="tab" id="tab-team" aria-controls="panel-team" aria-selected="false" tabindex="-1">Team set</button>
-  </div>
-
   <main id="main" tabindex="-1">
-    <section id="panel-card" class="panel form-panel" role="tabpanel" aria-labelledby="tab-card">
-      <form id="card-form" novalidate autocomplete="off">
-        <div class="row">
-          <div class="field grow">
+    <section id="panel-card" role="tabpanel" aria-labelledby="tab-card">
+      <form id="card-form" class="search" novalidate autocomplete="off">
+        <div class="intro">
+          <h2>Make a player card</h2>
+          <p>Print basic and advanced sides for any season from {{ first_year }} to <span class="max-year">{{ max_year }}</span>.</p>
+        </div>
+        <div class="fields">
+          <div class="player-field">
             <label for="name">Player name</label>
             <div class="combo">
+              <svg aria-hidden="true" class="icon" viewBox="0 0 24 24"><circle cx="10" cy="10" r="7"/><path d="m15 15 6 6"/></svg>
               <input type="text" id="name" name="name" role="combobox"
                      aria-autocomplete="list" aria-expanded="false" aria-controls="suggestions"
                      aria-describedby="name-hint" spellcheck="false" maxlength="60"
-                     placeholder="e.g. Babe Ruth, Nolan Ryan" autofocus>
+                     placeholder="Search by name" autofocus>
               <ul id="suggestions" class="suggestions" role="listbox" aria-label="Matching players" hidden></ul>
             </div>
-            <p id="name-hint" class="hint">Start typing &mdash; pick a name from the list, or press Enter.</p>
+            <span id="name-hint" class="visually-hidden">Type a name, then pick a player from the list or press Enter.</span>
           </div>
-          <div class="field year-field">
-            <label for="year">Year</label>
+          <div class="year-field">
+            <label for="year">Season</label>
             <input type="text" id="year" name="year" inputmode="numeric" maxlength="4"
-                   pattern="[0-9]{4}" placeholder="1927" aria-describedby="year-hint">
-            <p id="year-hint" class="hint">{{ first_year }}&ndash;<span class="max-year">{{ max_year }}</span></p>
+                   pattern="[0-9]{4}" placeholder="Year" aria-describedby="year-hint">
+            <span id="year-hint" class="visually-hidden">Enter a year from {{ first_year }} to {{ max_year }} or leave blank to see all seasons.</span>
           </div>
-        </div>
-        <div class="actions">
           <button type="submit" id="find-btn" class="primary">Make card</button>
-          <button type="button" id="random-btn" class="secondary">Random player</button>
+          <button type="button" id="random-btn" class="quiet">
+            <svg aria-hidden="true" class="icon" viewBox="0 0 24 24"><path d="M2 6h2c7 0 9 12 15 12h3m-3-3 3 3-3 3M2 18h2c2 0 3.5-1.6 5-3.5m5-5C15.5 7.6 17 6 19 6h3m-3-3 3 3-3 3"/></svg>
+            Random player
+          </button>
         </div>
       </form>
       <p id="card-error" class="error" role="alert" hidden></p>
       <div id="candidates" class="candidates" hidden></div>
       <div id="years" class="years" hidden></div>
-    </section>
+      <p id="busy" class="busy" role="status" hidden></p>
+      <div id="result" class="result"></div>
 
-    <section id="panel-team" class="panel form-panel" role="tabpanel" aria-labelledby="tab-team" hidden>
-      <p class="lead">Strat-O-Matic is played with whole teams. Pick a season, then a team,
-        and get every card on the roster &mdash; ready to print as sheets.</p>
-      <form id="team-form" novalidate autocomplete="off">
-        <div class="row">
-          <div class="field year-field">
+      {% if examples %}
+      <section id="examples" aria-labelledby="examples-title">
+        <h2 id="examples-title" tabindex="-1">Sample cards</h2>
+        {% set groups = examples|map(attribute='group')|unique|list %}
+        <div class="groups" role="tablist" aria-label="Sample collections">
+          {% for group in groups %}
+          <button type="button" role="tab" id="group-{{ loop.index }}" aria-controls="samples-{{ loop.index }}"
+                  aria-selected="{{ 'true' if loop.first else 'false' }}" tabindex="{{ 0 if loop.first else -1 }}">{{ group }}</button>
+          {% endfor %}
+        </div>
+        {% for group in groups %}
+        <div id="samples-{{ loop.index }}" class="samples" role="tabpanel" aria-labelledby="group-{{ loop.index }}" {% if not loop.first %}hidden{% endif %}>
+          {% for p in examples if p.group == group %}
+          <button type="button" class="sample {{ p.kind }}" data-player-id="{{ p.player_id }}" data-name="{{ p.name }}"
+                  data-year="{{ p.year }}" data-kind="{{ p.kind }}">
+            <span class="stub">{{ p.year }}<span>{{ p.kind }}</span></span>
+            <span class="summary"><b>{{ p.name }}</b><span>{{ p.note }}</span></span>
+            <svg aria-hidden="true" class="icon" viewBox="0 0 24 24"><path d="m9 5 7 7-7 7"/></svg>
+          </button>
+          {% endfor %}
+        </div>
+        {% endfor %}
+      </section>
+      {% endif %}
+    </section>
+    <section id="panel-team" role="tabpanel" aria-labelledby="tab-team" hidden>
+      <form id="team-form" class="search" novalidate autocomplete="off">
+        <div class="intro">
+          <h2>Make a team set</h2>
+          <p>Pick a season from {{ first_year }} to {{ max_year }}, then a team. Print the roster on cut-apart sheets.</p>
+        </div>
+        <div class="fields">
+          <div class="year-field">
             <label for="team-year">Season</label>
-            <input type="text" id="team-year" inputmode="numeric" maxlength="4" pattern="[0-9]{4}" placeholder="1927">
+            <input type="text" id="team-year" inputmode="numeric" maxlength="4" pattern="[0-9]{4}" placeholder="Year">
           </div>
-          <div class="field actions-inline">
-            <button type="submit" id="teams-btn" class="primary">Show teams</button>
+          <button type="submit" id="teams-btn" class="primary">Show teams</button>
+          <div id="team-choice" hidden>
+            <label for="team-select">Team</label>
+            <select id="team-select"></select>
           </div>
+        </div>
+        <div class="presets">
+          Try a season
+          {% for year in [1927, 1947, 1969, 1998, max_year] %}
+          <button class="quiet" type="button" data-year="{{ year }}">{{ year }}</button>
+          {% endfor %}
         </div>
       </form>
       <p id="team-error" class="error" role="alert" hidden></p>
+      <p id="team-busy" class="busy" role="status" hidden></p>
       <div id="team-list" class="team-list"></div>
+      <div id="team-result" class="result"></div>
     </section>
-
-    <p id="busy" class="busy" aria-live="polite" hidden></p>
-    <div id="result" class="result"></div>
-    <div id="team-result" class="result" hidden></div>
   </main>
 
-  <footer class="footer">An independent fan project &mdash; not affiliated with the
-    Strat-O-Matic Game Company. Statistics: the Lahman Baseball Database (SABR).</footer>
+  <footer class="footer">
+    <span>Independent fan project unaffiliated with the Strat-O-Matic Game Company.</span>
+    <span>Statistics from the <a href="https://sabr.org/lahman-database/">Lahman Baseball Database</a> and Retrosheet.</span>
+    <span>The information used here was obtained free of charge from and is copyrighted by Retrosheet. Interested parties may contact Retrosheet at "<a href="https://www.retrosheet.org/">www.retrosheet.org</a>".</span>
+  </footer>
 </div>
 <div id="print-root" aria-hidden="true"></div>
 <p id="announce" class="visually-hidden" aria-live="polite"></p>

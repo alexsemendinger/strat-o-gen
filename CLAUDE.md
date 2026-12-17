@@ -27,11 +27,12 @@ As of 2026-12 all recent work lives on `ccr-d372cee0-gfq9do` (PR #13), about
 
 ```bash
 python3 -m pip install flask pytest       # once (or use a venv; see README)
-python3 -m pytest -q                      # ~25 s, ~1,320 tests, must stay green
+python3 -m pytest -q                      # ~1,440 tests, must stay green
                                           # ("no tests ran" = Flask missing)
 python3 app.py --no-browser               # web app on http://localhost:5001
 python3 generate_card.py "Willie Mays" 1965 [--advanced] [--pitcher]
 python3 tools/engine_sweep.py             # engine vs 248 real league-seasons (minutes)
+python3 tools/split_sweep.py              # 2024–25 matchup and layout checks
 python3 tools/validate_card.py --all      # check every real-card transcription
 ```
 
@@ -95,19 +96,23 @@ commit and push often (a container restart once lost an unpushed batch).
    into `data/real_cards/transcriptions/README.md`) and update the counts
    in README.md and that README.
 
-## Known weak spots (documented, not yet fixed)
+## Evidence and remaining weak spots
 
-- Outfield arm ratings: 1/17 exact on held-out cards. Arms that deterred
-  runners (Harper −4, Cespedes −5) read as average from assists.
-- Starter endurance for workhorses: Drysdale 1965 prints 8, Cuellar 1971
-  9; the formula gives 7 (complete games may matter; two cards aren't
-  enough to fit).
-- Fielding ratings from reputation (Virdon cf-1 for a decade reads as
-  average); relievers printed pitcher-4 on average box scores.
-- Catcher `T-1-N` formula is contradicted by Ramos 2010.
-- Pitcher hold has no Lahman basis (a handedness prior).
-- Platoon usage for individual players is a model (Lahman has no splits);
-  real cards print each player's noisy actual split.
+- The app, CLI and team sheets use `service.make_cards` for historical
+  L/R splits. The bare advanced generators default to the league model.
+  Require an exact match to the season totals before using event data.
+  See `data/retrosheet/README.md` for coverage and the rebuild procedure.
+- Verified outings fix starter endurance for Drysdale 1965 (8) and
+  Cuellar 1971 (9). Only seven official starter values and nine reliever
+  values are available. More dual-role and closer examples would help.
+- Pitcher hold uses steals, attempts and opportunities with runners on
+  base where recorded. Large misses remain, including Choate 2014.
+- Outfield arm ratings use up to three seasons of assists (8/23 exact).
+  Strong arms can deter runners. Judge 2024 still reads 0 vs −4.
+- Past Gold Gloves help range ratings, but fielding remains approximate
+  (43/80 basic and 27/62 advanced positions exact).
+- The catcher `T-1-N` formula is contradicted by Ramos 2010. The app
+  warns on these cards. There are only three reference catchers.
 
 Each is described with numbers in the README's "Advanced-side ratings"
 and "Known limitations" sections. Fix one only when new cards give

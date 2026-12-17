@@ -40,6 +40,7 @@ except ModuleNotFoundError:
         "installation on your machine.)")
 
 from stratogen import service
+from stratogen.examples import EXAMPLES
 from stratogen.lahman import default_db
 from stratogen.render import CARD_CSS, FIT_JS, SHEET_CSS
 
@@ -118,7 +119,7 @@ def _year(value, *, required: bool = True) -> int | None:
         raise ApiError("year must be a whole number, like 1927")
     if isinstance(value, int):
         year = value
-    elif isinstance(value, str) and value.strip().isdigit():
+    elif isinstance(value, str) and re.fullmatch(r"[0-9]{4}", value.strip()):
         year = int(value.strip())
     else:
         raise ApiError("year must be a whole number, like 1927")
@@ -170,7 +171,8 @@ def _sides(value) -> str:
 
 @app.route("/")
 def index():
-    return render_template("index.html", max_year=_max_year(), first_year=FIRST_YEAR)
+    return render_template("index.html", max_year=_max_year(),
+                           first_year=FIRST_YEAR, examples=EXAMPLES)
 
 
 @app.route("/card.css")
@@ -357,7 +359,7 @@ def _port_free(port: int) -> bool:
 def _candidate_ports(port: int) -> list[int]:
     """The ports a launch may use, in order: the requested one and the next
     19 (a busy port moves the app up, never onto someone else's port)."""
-    return [port] + list(range(port + 1, port + 20))
+    return list(range(port, min(port + 20, 65536))) if port else []
 
 
 def _running_port(port: int) -> int | None:
@@ -404,6 +406,8 @@ def main(argv: list[str] | None = None) -> int:
                         help="don't open a browser window")
     args = parser.parse_args(argv)
 
+    if not 0 <= args.port <= 65535:
+        parser.error("--port must be between 0 and 65535")
     running = _running_port(args.port)
     if running is not None:
         url = f"http://localhost:{running}/"

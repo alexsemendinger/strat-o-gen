@@ -327,3 +327,31 @@ def test_basic_header_runs_positions_together(client):
     data = client.post("/api/generate", json={
         "player_id": "linzph01", "year": 1963, "kind": "batter"}).get_json()
     assert "shortstop-3, 3rd base-3, 2nd base-3" in data["card_html"]
+
+
+def test_examples_are_supplied_to_the_page(client):
+    from stratogen.examples import EXAMPLES
+    page = client.get("/").get_data(as_text=True)
+    assert all(pick["player_id"] in page for pick in EXAMPLES)
+
+
+def test_year_rejects_non_decimal_digits_and_overlong_strings(client):
+    for year in ("²", "9" * 5000):
+        assert _gen(client, player_id="ruthba01", year=year).status_code == 400
+
+
+def test_launcher_stays_inside_the_port_range():
+    assert app_module._candidate_ports(65534) == [65534, 65535]
+    assert app_module._candidate_ports(0) == []
+
+
+def test_traded_player_shows_last_teams_league(client):
+    data = _gen(client, player_id="johnsra05", year=1998).get_json()
+    assert data["team"] == "Houston Astros" and data["league"] == "NL"
+
+
+def test_no_at_bats_means_no_batting_average(client):
+    data = _gen(client, player_id="gaedeed01", year=1951).get_json()
+    line = dict(data["stat_line"])
+    assert line["AVG"] == line["SLG%"] == "-"
+    assert line["ONBASE%"] == "1.000"

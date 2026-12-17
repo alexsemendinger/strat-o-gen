@@ -54,6 +54,15 @@
     window.setTimeout(() => { a.textContent = text; }, 30);
   }
 
+  function revealTitle(id) {
+    const heading = $(id);
+    if (!heading.getClientRects().length) return; // the user changed modes
+    heading.focus();
+    if (window.matchMedia('(max-width: 760px)').matches) {
+      heading.scrollIntoView({ block: 'start' });
+    }
+  }
+
   const inflight = {};
   // fetch() with one request per channel (a newer one aborts the older),
   // friendly errors for a dead server, and JSON checks.
@@ -89,12 +98,24 @@
   }
   const isAbort = (err) => err && err.name === 'AbortError';
 
-  let busySeq = 0;
-  function busy(text) {
-    const my = ++busySeq;
-    const box = $('busy');
-    if (text) { box.textContent = text; box.hidden = false; }
-    return () => { if (my === busySeq) { box.hidden = true; box.textContent = ''; } };
+  function cancel(channel) {
+    if (inflight[channel]) inflight[channel].abort();
+    inflight[channel] = null;
+  }
+
+  function pending(boxId, text, buttons) {
+    const box = $(boxId);
+    const label = document.createTextNode(text);
+    box.replaceChildren(label);
+    box.hidden = false;
+    for (const button of buttons) button.disabled = true;
+    return () => {
+      // Finishing an earlier request mustn't clear a newer request's status.
+      if (box.firstChild !== label) return;
+      box.hidden = true;
+      box.replaceChildren();
+      for (const button of buttons) button.disabled = false;
+    };
   }
 
   function showError(boxId, message, action) {
@@ -148,20 +169,19 @@
 
   // --- mode tabs (One card / Team set) ---------------------------------------
 
-  const modeTabs = [$('tab-card'), $('tab-team')];
-  function setMode(mode, focus) {
-    for (const tab of modeTabs) {
-      const on = tab.id === `tab-${mode}`;
-      tab.setAttribute('aria-selected', String(on));
-      tab.tabIndex = on ? 0 : -1;
-      $(tab.getAttribute('aria-controls')).hidden = !on;
-      if (on && focus) tab.focus();
+  function setupTabs(selector) {
+    const tabs = [...document.querySelectorAll(selector)];
+    function select(chosen) {
+      for (const tab of tabs) {
+        const on = tab === chosen;
+        tab.setAttribute('aria-selected', String(on));
+        tab.tabIndex = on ? 0 : -1;
+        $(tab.getAttribute('aria-controls')).hidden = !on;
+      }
     }
-    $('result').hidden = mode !== 'card';
-    $('team-result').hidden = mode !== 'team';
-  }
-  for (const tab of modeTabs) {
-    tab.addEventListener('click', () => setMode(tab.id.slice(4)));
+    for (const tab of tabs) tab.addEventListener('click', () => select(tab));
+    tabKeys(tabs, (tab) => { select(tab); tab.focus(); });
+    return select;
   }
   function tabKeys(tabs, onPick) {
     tabs.forEach((tab, i) => tab.addEventListener('keydown', (e) => {
@@ -175,14 +195,14 @@
       onPick(tabs[j]);
     }));
   }
-  tabKeys(modeTabs, (tab) => setMode(tab.id.slice(4), true));
+  const selectMode = setupTabs('.modes [role=tab]');
+  setupTabs('.groups [role=tab]');
 
   // --- one card: state -------------------------------------------------------
 
   const state = {
     player: null,      // chosen player summary (from suggest/search/random)
     kindChoice: null,  // batter/pitcher picked by hand for THIS player
-    data: null,        // last generated card
     side: 'basic',
   };
   const nameInput = $('name');
@@ -203,6 +223,28 @@
 
   function clearCandidates() { const c = $('candidates'); c.hidden = true; c.replaceChildren(); }
   function hideYears() { const y = $('years'); y.hidden = true; y.replaceChildren(); }
+
+  function showExamples() {
+    $('result').replaceChildren();
+    $('card-form').classList.remove('compact');
+    if ($('examples')) $('examples').hidden = false;
+  }
+
+  function openCard(pick) {
+    closeSuggestions();
+    clearCandidates();
+    const kind = pick.kind;
+    const year = Number(pick.year);
+    const yearsKey = kind === 'batter' ? 'batting_years' : 'pitching_years';
+    setPlayer({ player_id: pick.playerId, name: pick.name, [yearsKey]: [year] });
+    state.kindChoice = kind;
+    yearInput.value = year;
+    generate();
+  }
+
+  for (const sample of document.querySelectorAll('.sample')) {
+    sample.addEventListener('click', () => openCard(sample.dataset));
+  }
 
   function showYearChips(years, message) {
     const box = $('years');
@@ -226,6 +268,8 @@
   let suggestTimer = null;
 
   function closeSuggestions() {
+    window.clearTimeout(suggestTimer);
+    cancel('suggest');
     listbox.hidden = true;
     listbox.replaceChildren();
     suggestions = [];
@@ -248,13 +292,14 @@
   function renderSuggestions(players) {
     suggestions = players;
     activeIndex = -1;
+    nameInput.removeAttribute('aria-activedescendant');
     listbox.replaceChildren();
     if (!players.length) { closeSuggestions(); return; }
     players.forEach((p, i) => {
       const meta = [p.span, p.position || p.role].filter(Boolean).join(' · ');
       listbox.append(el('li', {
         id: `suggestion-${i}`, role: 'option', 'aria-selected': 'false',
-        onmousedown: (e) => { e.preventDefault(); chooseSuggestion(i); },
+        onmousedown: (e) => e.preventDefault(), onclick: () => chooseSuggestion(i),
       }, el('span', { class: 's-name', text: p.name }), el('span', { class: 's-meta', text: meta })));
     });
     listbox.hidden = false;
@@ -281,10 +326,20 @@
   }
 
   nameInput.addEventListener('input', () => {
+    cancel('card');
+    closeSuggestions();
+    clearCandidates();
+    hideError('card-error');
+    hideYears();
     const q = nameInput.value.trim();
-    if (state.player && q !== state.player.name) { state.player = null; state.kindChoice = null; }
-    window.clearTimeout(suggestTimer);
-    if (q.length < 2) { closeSuggestions(); return; }
+    if (state.player && q !== state.player.name) {
+      state.player = null;
+      state.kindChoice = null;
+      // Don't submit a new player with the previous card's year.
+      if ($('result').firstChild) yearInput.value = '';
+      showExamples();
+    }
+    if (q.length < 2) return;
     suggestTimer = window.setTimeout(() => fetchSuggestions(q), 110);
   });
   nameInput.addEventListener('keydown', (e) => {
@@ -305,7 +360,7 @@
       closeSuggestions();
     }
   });
-  nameInput.addEventListener('blur', () => window.setTimeout(closeSuggestions, 150));
+  nameInput.addEventListener('blur', closeSuggestions);
 
   // --- finding a player ----------------------------------------------------------
 
@@ -314,8 +369,8 @@
     const year = readYear(yearInput, 'card-error', false);
     if (year === undefined) return;
     if (year) { generate(); return; }
-    $('result').replaceChildren();
-    showYearChips(seasonsOf(p), `${p.name} has cards for these seasons — pick one:`);
+    showExamples();
+    showYearChips(seasonsOf(p), `Pick a season for ${p.name}`);
     yearInput.focus();
   }
 
@@ -344,9 +399,8 @@
     const year = readYear(yearInput, 'card-error', false);
     if (year === undefined) return;
     hideError('card-error'); clearCandidates(); hideYears();
-    $('result').replaceChildren();
-    const done = busy('Looking up players…');
-    setButtons(true);
+    showExamples();
+    const done = pending('busy', 'Looking up players…', [$('find-btn')]);
     try {
       const url = '/api/search?name=' + encodeURIComponent(name) + (year ? '&year=' + year : '');
       const data = await api('card', url);
@@ -362,15 +416,7 @@
     } catch (err) {
       if (!isAbort(err)) showError('card-error', err.message);
     } finally {
-      done(); setButtons(false);
-    }
-  }
-
-  function setButtons(disabled) {
-    for (const id of ['find-btn', 'random-btn']) {
-      const b = $(id);
-      b.disabled = disabled;
-      b.setAttribute('aria-busy', String(disabled));
+      done();
     }
   }
 
@@ -383,14 +429,14 @@
     if (state.player && name === state.player.name) { generate(); return; }
     search(name);
   });
-  yearInput.addEventListener('change', () => {
-    if (state.player && nameInput.value.trim() === state.player.name && yearInput.value.trim()) generate();
+  yearInput.addEventListener('input', () => {
+    cancel('card');
+    hideError('card-error');
   });
 
   $('random-btn').addEventListener('click', async () => {
     hideError('card-error'); clearCandidates(); hideYears();
-    const done = busy('Picking a random season…');
-    setButtons(true);
+    const done = pending('busy', 'Picking a random season…', [$('find-btn')]);
     try {
       const p = await api('card', '/api/random');
       setPlayer(p);
@@ -400,7 +446,7 @@
     } catch (err) {
       if (!isAbort(err)) showError('card-error', err.message);
     } finally {
-      done(); setButtons(false);
+      done();
     }
   });
 
@@ -418,8 +464,7 @@
     const chosen = state.kindChoice;
     if (chosen && ((chosen === 'batter' ? p.batting_years : p.pitching_years) || []).includes(year)) kind = chosen;
     hideError('card-error'); hideYears();
-    const done = busy(`Making ${p.name}'s ${year} card…`);
-    setButtons(true);
+    const done = pending('busy', `Making ${p.name}'s ${year} card…`, [$('find-btn')]);
     try {
       const data = await api('card', '/api/generate', {
         method: 'POST', headers: { 'Content-Type': 'application/json' },
@@ -427,12 +472,13 @@
       });
       p.batting_years = data.batting_years || p.batting_years;
       p.pitching_years = data.pitching_years || p.pitching_years;
-      state.data = data;
+      clearCandidates();
       renderCard(data);
+      revealTitle('result-title');
       announce(`${data.name} ${data.year} ${data.kind} card is ready.`);
     } catch (err) {
       if (isAbort(err)) return;
-      $('result').replaceChildren();
+      showExamples();
       const other = err.data && err.data.other_kind;
       showError('card-error', err.message, other ? {
         label: `Show the ${other} card`,
@@ -442,7 +488,7 @@
         showYearChips(err.data.years, 'Seasons with a card: ');
       }
     } finally {
-      done(); setButtons(false);
+      done();
     }
   }
 
@@ -455,40 +501,89 @@
   function differs(label, actual, card) {
     const a = parseFloat(actual); const c = parseFloat(card);
     if (Number.isNaN(a) || Number.isNaN(c)) return false;
-    if (String(actual).startsWith('.') || label.toLowerCase().includes('average')) return Math.abs(a - c) >= 0.005;
+    if (label.toLowerCase().includes('average')) return Math.round(1000 * Math.abs(a - c)) >= 5;
     return Math.abs(a - c) >= Math.max(2, 0.06 * Math.abs(a));
   }
 
-  function honestyTable(rows, year) {
+  function honestyTable(rows, year, side) {
+    const headings = side ? ['Basic', 'Advanced'] : ['Card'];
+    const active = side === 'advanced' ? 1 : 0;
     const table = el('table', { class: 'accuracy' },
       el('thead', {}, el('tr', {},
         el('th', { scope: 'col', text: 'Stat' }),
         el('th', { scope: 'col', text: `Actual ${year}` }),
-        el('th', { scope: 'col', text: 'This card' }))));
+        headings.map((heading, i) => el('th', {
+          scope: 'col', class: i === active ? 'current' : null, text: heading,
+        })))));
     const body = el('tbody');
-    for (const [label, actual, card] of rows) {
-      const off = differs(label, actual, card);
+    for (const [label, actual, ...values] of rows) {
+      const cells = values.map((value, i) => {
+        const off = differs(label, actual, value);
+        return el('td', {
+          class: [i === active ? 'current' : '', off ? 'off' : ''].join(' '),
+          title: off ? 'Differs from the recorded season' : null,
+          text: value ?? '—',
+        });
+      });
       body.append(el('tr', {},
         el('th', { scope: 'row', text: label }),
-        el('td', { text: actual }),
-        el('td', { class: off ? 'off' : null, title: off ? 'The card differs here — see the notes above.' : null, text: card })));
+        el('td', { text: actual }), cells));
     }
     table.append(body);
     return table;
   }
 
+  function matchupTables(d) {
+    const opportunities = d.kind === 'pitcher' ? 'BF' : 'PA';
+    return el('details', { class: 'matchups' },
+      el('summary', { text: 'Compare by opponent hand' }),
+      el('div', { class: 'splits' }, d.matchups.map((m) => el('section', {},
+        el('h4', { text: `vs ${m.vs} · ${m.pa} ${opportunities}` }),
+        honestyTable(m.rows, d.year)))));
+  }
+
+  function comparison(d, side) {
+    // The basic side may omit a row that exists on the advanced side (HBP).
+    const rows = new Map();
+    for (const [i, list] of [d.honesty.basic, d.honesty.advanced].entries()) {
+      for (const [label, actual, value] of list) {
+        if (!rows.has(label)) rows.set(label, [label, actual, null, null]);
+        rows.get(label)[i + 2] = value;
+      }
+    }
+    const summary = el('section', { class: 'comparison' },
+      el('h3', { text: 'Card vs. season' }),
+      el('p', { class: 'note', text: d.honesty_notes[side] }),
+      honestyTable(rows.values(), d.year, side));
+    if (d.warnings.length) summary.append(warningsBox(d.warnings, 'Card notes'));
+    if (side === 'advanced' && d.advanced_warnings.length) {
+      summary.append(warningsBox(d.advanced_warnings, 'Advanced side notes'));
+    }
+    return summary;
+  }
+
   function yearNav(d) {
     const years = d.years || [];
     const i = years.indexOf(d.year);
-    const nav = el('div', { class: 'yearnav', role: 'group', 'aria-label': 'Other seasons' });
-    const go = (y) => () => { yearInput.value = y; generate(); };
-    if (i > 0) nav.append(el('button', { type: 'button', class: 'secondary small', onclick: go(years[i - 1]), 'aria-label': `Previous season, ${years[i - 1]}`, text: `◀ ${years[i - 1]}` }));
-    if (i >= 0 && i < years.length - 1) nav.append(el('button', { type: 'button', class: 'secondary small', onclick: go(years[i + 1]), 'aria-label': `Next season, ${years[i + 1]}`, text: `${years[i + 1]} ▶` }));
-    return nav;
+    if (i < 0 || years.length <= 1) return null;
+    const go = (year) => { yearInput.value = year; generate(); };
+    function step(index, direction, arrow) {
+      const year = years[index];
+      return el('button', {
+        type: 'button', class: 'secondary', disabled: !year, onclick: () => go(year),
+        'aria-label': year ? `${direction} season, ${year}` : `No ${direction.toLowerCase()} season`,
+        text: arrow,
+      });
+    }
+    return el('div', { class: 'yearnav', role: 'group', 'aria-label': 'Other seasons' },
+      step(i - 1, 'Previous', '←'),
+      el('select', { 'aria-label': 'Available seasons', onchange: (e) => go(e.target.value) },
+        years.map((y) => el('option', { selected: y === d.year, text: y }))),
+      step(i + 1, 'Next', '→'));
   }
 
   function kindToggle(d) {
-    const box = el('fieldset', { class: 'kind-toggle' }, el('legend', { text: 'Card:' }));
+    const box = el('fieldset', { class: 'kind-toggle' }, el('legend', { class: 'visually-hidden', text: 'Card type' }));
     for (const kind of ['batter', 'pitcher']) {
       const input = el('input', {
         type: 'radio', name: 'kind', value: kind, checked: d.kind === kind,
@@ -501,17 +596,29 @@
 
   function renderCard(d) {
     const root = $('result');
+    $('card-form').classList.add('compact');
+    if ($('examples')) $('examples').hidden = true;
     const panel = el('section', { class: 'panel result-panel', 'aria-labelledby': 'result-title' });
     const handWord = d.kind === 'pitcher' ? `throws ${d.hand}` : `bats ${d.hand}`;
     const sub = [d.team, LEAGUES[d.league] || d.league, handWord].filter(Boolean).join(' · ');
+    const reset = el('button', {
+      type: 'button', class: 'linklike', text: 'New search & samples',
+      onclick: () => {
+        cancel('card');
+        state.player = null;
+        state.kindChoice = null;
+        $('card-form').reset();
+        hideError('card-error'); hideYears(); showExamples();
+        nameInput.focus();
+      },
+    });
     panel.append(el('div', { class: 'result-head' },
       el('div', {},
         el('h2', { id: 'result-title', tabindex: '-1', text: `${d.name} · ${d.year}` }),
         el('p', { class: 'result-sub', text: sub })),
-      yearNav(d)));
+      el('div', { class: 'result-links' }, yearNav(d), reset)));
     if (d.kinds && d.kinds.length > 1) panel.append(kindToggle(d));
     if (d.team_note) panel.append(el('p', { class: 'team-note', text: d.team_note }));
-    if (d.warnings.length) panel.append(warningsBox(d.warnings, 'Heads up:'));
 
     const tabs = [
       el('button', { type: 'button', role: 'tab', id: 'side-tab-basic', 'aria-controls': 'side-panel', text: 'Basic side' }),
@@ -522,8 +629,8 @@
     const actions = el('div', { class: 'card-actions' },
       el('button', { type: 'button', class: 'primary', onclick: () => printSides(d, state.side), text: 'Print this side' }),
       el('button', { type: 'button', class: 'secondary', onclick: () => printSides(d, 'both'), text: 'Print both sides' }),
-      el('a', { class: 'button secondary', href: d.downloads.html, download: '', text: 'Save card' }),
-      el('a', { class: 'button secondary', href: d.downloads.json, download: '', text: 'Save card data' }));
+      el('a', { class: 'button secondary', href: d.downloads.html, download: '', text: 'Save card (HTML)' }),
+      el('a', { class: 'button secondary', href: d.downloads.json, download: '', text: 'Save card data (JSON)' }));
     const tip = el('p', { class: 'note print-tip' });
     const TIP = {
       basic: 'Prints at real card size (2.6 inches wide) — keep the print scale at 100%.',
@@ -539,22 +646,20 @@
         if (on) { sidePanel.setAttribute('aria-labelledby', t.id); if (focus) t.focus(); }
       }
       const content = [];
+      sidePanel.classList.toggle('advanced', side === 'advanced');
       if (side === 'advanced') {
         content.push(el('p', { class: 'explainer', text: d.advanced_explainer }));
-        if (d.advanced_warnings.length) content.push(warningsBox(d.advanced_warnings, 'Advanced side notes:'));
+        if (d.matchups?.length) content.push(matchupTables(d));
       }
       const stage = el('div', { class: 'card-stage' });
       stage.append(cardFragment(side === 'advanced' ? d.advanced_html : d.card_html));
       tip.textContent = TIP[side];
-      content.push(stage, actions, tip,
-        el('h3', { text: `How well does the ${side} side match ${d.year}?` }),
-        el('p', { class: 'note', text: d.honesty_notes[side] }),
-        honestyTable(d.honesty[side], d.year));
+      content.push(stage, comparison(d, side));
       sidePanel.replaceChildren(...content);
     }
     for (const t of tabs) t.addEventListener('click', () => showSide(t.id.slice(9)));
     tabKeys(tabs, (t) => showSide(t.id.slice(9), true));
-    panel.append(tablist, sidePanel);
+    panel.append(el('div', { class: 'result-tools' }, tablist, actions), tip, sidePanel);
     showSide(state.side === 'advanced' ? 'advanced' : 'basic');
     root.replaceChildren(panel);
   }
@@ -604,7 +709,8 @@
   // --- team sets ---------------------------------------------------------------------------
 
   const teamYear = $('team-year');
-  const teamState = { year: null, data: null, view: 'basic', print: 'basic' };
+  const teamSelect = $('team-select');
+  const teamState = { year: null, view: 'basic', print: 'basic' };
 
   $('team-form').addEventListener('submit', (e) => {
     e.preventDefault();
@@ -612,12 +718,32 @@
     if (year) loadTeams(year);
   });
 
-  async function loadTeams(year) {
+  for (const button of document.querySelectorAll('.presets button')) {
+    button.addEventListener('click', () => {
+      teamYear.value = button.dataset.year;
+      $('team-form').requestSubmit();
+    });
+  }
+  teamSelect.addEventListener('change', () => {
+    loadTeam(teamState.year, teamSelect.value);
+  });
+
+  function clearTeams() {
+    cancel('teams');
+    cancel('team');
+    $('team-form').classList.remove('compact');
+    $('team-choice').hidden = true;
+    $('team-list').replaceChildren();
+    $('team-result').replaceChildren();
+    teamSelect.replaceChildren();
     hideError('team-error');
+  }
+  teamYear.addEventListener('input', clearTeams);
+
+  async function loadTeams(year) {
+    clearTeams();
     const list = $('team-list');
-    list.replaceChildren();
-    const done = busy(`Finding the ${year} teams…`);
-    $('teams-btn').disabled = true;
+    const done = pending('team-busy', `Finding the ${year} teams…`, [$('teams-btn')]);
     try {
       const data = await api('teams', '/api/teams?year=' + year);
       teamState.year = year;
@@ -628,7 +754,9 @@
       for (const lg of data.leagues) {
         const name = LEAGUES[lg.league] || lg.league;
         const grid = el('div', { class: 'team-buttons' });
+        const group = el('optgroup', { label: name });
         for (const t of lg.teams) {
+          group.append(el('option', { value: t.team_id, text: t.name }));
           grid.append(el('button', {
             type: 'button', class: 'team-btn', 'aria-pressed': 'false',
             'aria-label': `${t.name}, ${t.W} wins, ${t.L} losses`,
@@ -639,15 +767,15 @@
             },
           }, el('span', { text: t.name }), el('span', { class: 'wl', text: `${t.W}–${t.L}` })));
         }
-        list.append(el('div', { class: 'league' }, el('h3', { text: `${year} ${name}` }), grid));
+        teamSelect.append(group);
+        list.append(el('div', { class: 'league' }, el('h2', { text: `${year} ${name}` }), grid));
       }
-      const first = list.querySelector('.team-btn');
-      if (first) first.focus();
+      list.hidden = false;
+      if (!$('panel-team').hidden) list.querySelector('.team-btn')?.focus();
     } catch (err) {
       if (!isAbort(err)) showError('team-error', err.message);
     } finally {
       done();
-      $('teams-btn').disabled = false;
     }
   }
 
@@ -655,10 +783,13 @@
     hideError('team-error');
     const root = $('team-result');
     root.replaceChildren();
-    const done = busy('Making every card on the roster…');
+    const done = pending('team-busy', 'Making every card on the roster…', []);
     try {
       const data = await api('team', `/api/team?year=${year}&team=${encodeURIComponent(teamId)}`);
-      teamState.data = data;
+      $('team-list').hidden = true;
+      $('team-form').classList.add('compact');
+      $('team-choice').hidden = false;
+      teamSelect.value = teamId;
       renderTeam(data);
       announce(`${data.title}: ${data.cards.length} cards ready.`);
     } catch (err) {
@@ -679,7 +810,7 @@
     return fs;
   }
 
-  function teamGrid(cards, view) {
+  function teamGrid(cards, view, year) {
     const grid = el('div', { class: view === 'advanced' ? 'team-grid adv' : 'team-grid' });
     for (const c of cards) {
       const caption = el('figcaption', {},
@@ -688,23 +819,45 @@
         el('button', {
           type: 'button', class: 'linklike', text: 'Open this card',
           'aria-label': `Open ${c.name}'s ${c.kind} card`,
-          onclick: () => openFromTeam(c),
+          onclick: () => {
+            state.side = view;
+            selectMode($('tab-card'));
+            openCard({ playerId: c.player_id, name: c.name, kind: c.kind, year });
+          },
         }));
-      const fig = el('figure', {});
+      const fig = el('figure', { id: cardAnchor(c), tabindex: '-1' });
       fig.append(cardFragment(view === 'advanced' ? c.advanced_html : c.card_html), caption);
       grid.append(fig);
     }
     return grid;
   }
 
-  function openFromTeam(c) {
-    setPlayer({ player_id: c.player_id, name: c.name, batting_years: [], pitching_years: [] });
-    state.kindChoice = c.kind;
-    state.player[c.kind === 'batter' ? 'batting_years' : 'pitching_years'] = [teamState.data.team.year];
-    yearInput.value = teamState.data.team.year;
-    setMode('card');
-    generate();
-    window.scrollTo({ top: 0 });
+  function cardAnchor(c) {
+    return `roster-${c.player_id}-${c.kind}`;
+  }
+
+  function rosterNav(d) {
+    const select = el('select', {
+      'aria-label': 'Jump to a player',
+      onchange: () => {
+        const card = $(select.value);
+        if (!card) return;
+        card.focus({ preventScroll: true });
+        card.scrollIntoView({ block: 'start' });
+        select.value = '';
+      },
+    }, el('option', { value: '', text: 'Jump to a player' }));
+    for (const card of d.cards) {
+      select.append(el('option', {
+        text: `${card.name} · ${card.kind}`, value: cardAnchor(card),
+      }));
+    }
+    return el('nav', { class: 'jump', 'aria-label': 'Jump to roster section' },
+      el('a', { href: '#team-title', text: 'Top' }),
+      el('a', { href: '#batters', text: 'Batters' }),
+      el('a', { href: '#pitchers', text: 'Pitchers' }),
+      d.left_out.length ? el('a', { href: '#left-out', text: 'Left out' }) : null,
+      select);
   }
 
   function renderTeam(d) {
@@ -717,29 +870,31 @@
     const grids = el('div');
     const draw = () => {
       grids.replaceChildren(
-        el('h3', { text: `Batters (${batters.length})` }), teamGrid(batters, teamState.view),
-        el('h3', { text: `Pitchers (${pitchers.length})` }), teamGrid(pitchers, teamState.view));
+        el('h3', { id: 'batters', text: `Batters (${batters.length})` }),
+        teamGrid(batters, teamState.view, d.team.year),
+        el('h3', { id: 'pitchers', text: `Pitchers (${pitchers.length})` }),
+        teamGrid(pitchers, teamState.view, d.team.year));
     };
     const save = el('a', { class: 'button secondary', download: '', href: d.downloads[teamState.print], text: 'Save team sheet' });
     const controls = el('div', { class: 'team-controls' },
       radioGroup('Show', 'team-view', [['basic', 'Basic sides'], ['advanced', 'Advanced sides']], teamState.view,
         (v) => { teamState.view = v; draw(); }),
-      radioGroup('Print', 'team-print', [['basic', 'Basic sides'], ['advanced', 'Advanced sides'], ['both', 'Both']], teamState.print,
+      radioGroup('Print and save', 'team-print', [['basic', 'Basic sides'], ['advanced', 'Advanced sides'], ['both', 'Both']], teamState.print,
         (v) => { teamState.print = v; save.href = d.downloads[v]; }),
       el('div', { class: 'actions', style: 'margin:0' },
         el('button', { type: 'button', class: 'primary', onclick: () => printTeam(d), text: 'Print sheets' }), save));
     panel.append(controls,
-      el('p', { class: 'note', text: 'Sheets print at real card size: basic sides 4 to a page, advanced sides 2 to a page. Keep the print scale at 100%.' }));
+      el('p', { class: 'note', text: 'At 100% scale, four basic sides or two advanced sides fit on each page.' }),
+      rosterNav(d));
     draw();
     panel.append(grids);
     if (d.left_out.length) {
-      panel.append(el('h3', { text: `Left out (${d.left_out.length})` }),
+      panel.append(el('h3', { id: 'left-out', text: `Left out (${d.left_out.length})` }),
         el('p', { class: 'note', text: `Cards go to players with at least ${d.thresholds.pa} plate appearances or ${d.thresholds.ip} innings for this team (about 50 PA or 20 IP over a 154-game season).` }),
         el('ul', { class: 'left-out' }, d.left_out.map((x) => el('li', {}, el('b', { text: x.name }), `: ${x.reason}`))));
     }
     root.replaceChildren(panel);
-    root.hidden = false;
-    panel.querySelector('#team-title').focus();
+    revealTitle('team-title');
   }
 
   function printTeam(d) {
@@ -752,6 +907,5 @@
 
   // --- go -----------------------------------------------------------------------------------
 
-  setMode('card');
   checkHealth();
 })();
