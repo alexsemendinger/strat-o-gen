@@ -19,20 +19,22 @@ and plain.
 
 ## Branch
 
-As of 2026-12 all recent work lives on `ccr-d372cee0-gfq9do` (PR #13), about
-100 commits ahead of `main`, unmerged. Work there (or merge it first) —
-`main` is far behind.
+PR #13 brings the historical pipeline to `main` from `ccr-d372cee0-gfq9do`.
+Use the current default branch for new work after the merge. Check the
+remote branch tips before starting.
 
 ## Commands
 
 ```bash
 python3 -m pip install flask pytest       # once (or use a venv; see README)
-python3 -m pytest -q                      # ~1,440 tests, must stay green
+python3 -m pytest -q                      # ~1,500 tests, must stay green
                                           # ("no tests ran" = Flask missing)
 python3 app.py --no-browser               # web app on http://localhost:5001
 python3 generate_card.py "Willie Mays" 1965 [--advanced] [--pitcher]
 python3 tools/engine_sweep.py             # engine vs 248 real league-seasons (minutes)
 python3 tools/split_sweep.py              # 2024–25 matchup and layout checks
+python3 tools/check_ratings.py            # independent 2025 evidence sample
+python3 tools/check_archival.py           # 1965 and 1997 league summaries
 python3 tools/validate_card.py --all      # check every real-card transcription
 ```
 
@@ -77,7 +79,9 @@ commit and push often (a container restart once lost an unpushed batch).
 
 ### Merging a card batch
 
-1. Merge the hunter's branch; run `python3 tools/validate_card.py --all`
+1. Merge the hunter's branch; run `python3 tools/check_ratings.py            # independent 2025 evidence sample
+python3 tools/check_archival.py           # 1965 and 1997 league summaries
+python3 tools/validate_card.py --all`
    and `python3 -m pytest -q`.
 2. Expect fallout, and handle it on the evidence, not by loosening tests.
    Past batches needed: corpus count pins (`test_loads_all_cards`,
@@ -103,16 +107,22 @@ commit and push often (a container restart once lost an unpushed batch).
   Require an exact match to the season totals before using event data.
   See `data/retrosheet/README.md` for coverage and the rebuild procedure.
 - Verified outings fix starter endurance for Drysdale 1965 (8) and
-  Cuellar 1971 (9). Only seven official starter values and nine reliever
-  values are available. More dual-role and closer examples would help.
+  Cuellar 1971 (9). Supplementary historical ratings for 49 pitchers
+  are in data/evidence. More official dual-role examples would help.
 - Pitcher hold uses steals, attempts and opportunities with runners on
   base where recorded. Large misses remain, including Choate 2014.
-- Outfield arm ratings use up to three seasons of assists (8/23 exact).
-  Strong arms can deter runners. Judge 2024 still reads 0 vs −4.
+- Outfield arms use current-season assists. Pooling three seasons did
+  worse on 116 held-out players. See `data/evidence/README.md` for
+  2025 guide checks and the local validation command.
 - Past Gold Gloves help range ratings, but fielding remains approximate
   (43/80 basic and 27/62 advanced positions exact).
-- The catcher `T-1-N` formula is contradicted by Ramos 2010. The app
-  warns on these cards. There are only three reference catchers.
+- Catcher throwing errors, passed balls and bunt singles improved the
+  2025 guide comparisons. The fallback T estimate still misses on
+  Ramos 2010. Secondary sources are documented in data/evidence and
+  must never be used as player-by-player overrides.
+- Generated symbols and stealing detail are estimated display metadata.
+  See docs/CARD_DETAILS.md. Keep them separate from engine outcomes.
+  The strategy and fielding model is described in docs/STRATEGY.md.
 
 Each is described with numbers in the README's "Advanced-side ratings"
 and "Known limitations" sections. Fix one only when new cards give

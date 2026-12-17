@@ -9,10 +9,10 @@ constants are fitted on training seasons only and verified on held-out.
     python3 tools/engine_sweep.py                    # both sets, 30000 half-innings
     python3 tools/engine_sweep.py --set train --half-innings 10000
     python3 tools/engine_sweep.py --out sweep.json   # per-season detail
+    python3 tools/engine_sweep.py --flat-errors      # 1901-19 with fixed ROE share
 
-Last full run (README table): train R ratio mean 1.011 sd 0.024 (range
-0.961-1.081), held-out 1.010 sd 0.025 (0.927-1.072); 247 of 248 within +-8%.
-Rerun after any change to card generation or the engine, and compare.
+Includes a breakdown of simulated double plays and a dead-ball drift
+diagnostic. Rerun after any change to card generation or the engine.
 Takes a few minutes on a multi-core machine.
 """
 
@@ -56,13 +56,20 @@ def run_one(args):
     return year, lg, sim, real
 
 
+def _flat_errors():
+    """Worker-only control run. Keep all DPs and fix the mix of errors."""
+    from stratogen import game
+    game.DEAD_BALL_ROE_SLOPE = 0
+    game.league_context.cache_clear()
+
+
 def summarize(label: str, rows) -> None:
     if not rows:
         return
     print(f"== {label}: {len(rows)} seasons")
     for stat in STATS:
-        pairs = [(r[2].get(stat), r[3].get(stat)) for r in rows]
-        ratios = [s / t for s, t in pairs if s is not None and t]
+        pairs = [(r[2].get(stat, 0), r[3].get(stat)) for r in rows]
+        ratios = [s / t for s, t in pairs if t]
         if not ratios:
             continue
         within = sum(abs(x - 1) <= 0.10 for x in ratios) / len(ratios)
@@ -75,7 +82,22 @@ def summarize(label: str, rows) -> None:
     for lo, hi in ERAS:
         era = [v for v, y, _l in r if lo <= y <= hi]
         if len(era) > 1:
-            print(f"   {lo}-{hi}: R {statistics.mean(era):.3f} (sd {statistics.stdev(era):.3f})")
+            dp = [sim.get("DP", 0) / real["DP"] for y, _, sim, real in rows
+                  if lo <= y <= hi and real.get("DP")]
+            extra = f", DP {statistics.mean(dp):.3f}" if dp else ""
+            print(f"   {lo}-{hi}: R {statistics.mean(era):.3f} "
+                  f"(sd {statistics.stdev(era):.3f}){extra}")
+    dead = [(y, v - 1) for v, y, _ in r if 1901 <= y <= 1919]
+    if len({y for y, _ in dead}) > 1:
+        years, residuals = zip(*dead)
+        slope, _ = statistics.linear_regression(years, residuals)
+        rmse = statistics.mean(d * d for d in residuals) ** .5
+        print(f"   Dead-ball R ratio drift {100 * slope:+.3f} percentage points/year, "
+              f"RMSE {rmse:.2%} (n={len(dead)})")
+    components = ("GIDP", "DP_MAX", "DP_K_CS", "DP_LINE", "DP_FLY")
+    print("   Mean plays per 27 outs: " + ", ".join(
+        f"{stat} {statistics.mean(r[2].get(stat, 0) for r in rows):.3f}"
+        for stat in components))
 
 
 def main(argv=None) -> int:
@@ -84,9 +106,15 @@ def main(argv=None) -> int:
     ap.add_argument("--half-innings", type=int, default=30000)
     ap.add_argument("--workers", type=int, default=None)
     ap.add_argument("--out", type=Path)
+    ap.add_argument("--flat-errors", action="store_true",
+                    help="only 1901–19, using the fixed 56%% reach-on-error share")
     args = ap.parse_args(argv)
     todo = [(y, lg, args.half_innings) for y, lg in seasons(args.set)]
-    with ProcessPoolExecutor(max_workers=args.workers) as pool:
+    if args.flat_errors:
+        print("Control run: 1901–19, fixed 56% reach-on-error share")
+        todo = [row for row in todo if row[0] <= 1919]
+    with ProcessPoolExecutor(max_workers=args.workers,
+                             initializer=_flat_errors if args.flat_errors else None) as pool:
         rows = [r for r in pool.map(run_one, todo, chunksize=2) if r]
     if args.set in ("train", "all"):
         summarize("train", [r for r in rows if r[0] % 4 == 0])

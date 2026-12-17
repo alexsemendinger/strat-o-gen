@@ -485,9 +485,9 @@ def season_rates():
 @pytest.mark.parametrize("year,lg", SEASONS)
 def test_run_scoring_matches_the_league_season(season_rates, year, lg):
     """Average lineups score within 9% of the real league's runs per nine
-    innings, in every era. (The full 1901-2024 sweep at 30k half-innings
-    has 247 of the 248 league-seasons within 8%, 1919 AL at +9%; the
-    extra point here is the sampling noise of this smaller run.)"""
+    innings in every era, allowing for sampling noise in this smaller
+    run. The 30k sweep has all 248 within 6% and 246 within 5% (1968
+    AL +5.56%, 2002 NL +5.06%)."""
     sim, real = season_rates[(year, lg)]
     assert sim["R"] / real["R"] == pytest.approx(1.0, abs=0.09), (year, lg)
 
@@ -513,12 +513,6 @@ def test_run_scoring_orders_eras_correctly(season_rates):
 EVENT_TOLERANCE = {"SB": (0.20, 0.05), "CS": (0.25, 0.06), "HBP": (0.25, 0.06),
                    "E": (0.12, 0.04), "DP": (0.25, 0.06), "GIDP": (0.25, 0.06),
                    "WP": (0.20, 0.05), "PB": (0.30, 0.08), "SH": (0.20, 0.06)}
-# Expected sim/real ratio where the engine is short by design. Double
-# plays turned: the engine turns DP grounders (calibrated on GIDP) and
-# max-effort lineouts, not the rest of real DPs (strike-'em-out-throw-'em-
-# out, liners and flies doubling a runner off, outfield assists), so it
-# runs ~11% below real (0.89-0.90 in the full sweep, train and held-out).
-EVENT_EXPECTED = {"DP": 0.89}
 
 
 @pytest.mark.parametrize("stat", sorted(EVENT_TOLERANCE))
@@ -527,19 +521,29 @@ def test_running_game_matches_the_league(season_rates, stat):
     pitches, passed balls and sacrifice hits per nine innings land near
     each league-season's real rate (where the league tracked the stat)."""
     per_season, pooled = EVENT_TOLERANCE[stat]
-    expected = EVENT_EXPECTED.get(stat, 1.0)
     sim_total = real_total = 0.0
     for (year, lg), (sim, real) in season_rates.items():
         if not real.get(stat):
             continue
         noise = 3.0 / math.sqrt(real[stat] * HALF_INNINGS / 9.0)
         assert sim.get(stat, 0) / real[stat] == pytest.approx(
-            expected, abs=max(per_season, noise)), \
+            1.0, abs=max(per_season, noise)), \
             (stat, year, lg, sim.get(stat, 0), real[stat])
         sim_total += sim.get(stat, 0)
         real_total += real[stat]
     assert real_total > 0
-    assert sim_total / real_total == pytest.approx(expected, abs=pooled), stat
+    assert sim_total / real_total == pytest.approx(1.0, abs=pooled), stat
+
+
+def test_double_play_components_reconcile(season_rates):
+    """DP includes all five paths, each charged once. The full held-out
+    sweep moved from .888 to .992 of league DP, GIDP remains at .991."""
+    components = ("GIDP", "DP_MAX", "DP_K_CS", "DP_LINE", "DP_FLY")
+    for sim, _ in season_rates.values():
+        assert sim["DP"] == pytest.approx(sum(sim.get(k, 0) for k in components))
+        assert sim.get("DP_K_CS", 0) <= min(sim["SO"], sim["CS"])
+    for key in components:
+        assert any(sim.get(key, 0) for sim, _ in season_rates.values())
 
 
 # --- emergent: symbols and ratings actually matter in play ----------------------------

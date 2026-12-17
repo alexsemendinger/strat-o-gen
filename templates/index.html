@@ -141,5 +141,31 @@
 </div>
 <div id="print-root" aria-hidden="true"></div>
 <p id="announce" class="visually-hidden" aria-live="polite"></p>
+<template id="matchup-template">
+  <details class="matchup">
+    <summary>Simulate a matchup</summary>
+    <p class="note">Your nine busiest batters face the opponent’s most frequent starter.
+      Both trials use the same advanced cards and your league’s rates, with no substitutions or fatigue.
+      The baseline uses average defense with all five options off.</p>
+    <form id="matchup-form">
+      <fieldset>
+        <legend class="visually-hidden">Matchup options</legend>
+        <label for="opponent">Opponent</label>
+        <select id="opponent" name="opponent" required></select>
+        <button type="submit" class="primary">Run simulation</button>
+        <div class="calls">
+          <label><input type="checkbox" name="pickoffs" checked>Pickoffs</label>
+          <label><input type="checkbox" name="hold" checked>Hold runners</label>
+          <label><input type="checkbox" name="hit_and_run">Hit and run</label>
+          <label><input type="checkbox" name="infield_in">Infield in</label>
+          <label><input type="checkbox" name="defense" checked>Individual fielders and outfield arms</label>
+        </div>
+      </fieldset>
+    </form>
+    <p id="matchup-busy" class="busy" role="status" hidden></p>
+    <p id="matchup-error" class="error" role="alert" hidden></p>
+    <div id="matchup-results"></div>
+  </details>
+</template>
 </body>
 </html>

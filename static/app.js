@@ -649,6 +649,13 @@
       sidePanel.classList.toggle('advanced', side === 'advanced');
       if (side === 'advanced') {
         content.push(el('p', { class: 'explainer', text: d.advanced_explainer }));
+        if (d.estimated_details) {
+          const marks = el('input', { type: 'checkbox',
+            checked: document.body.classList.contains('som-details'),
+            onchange: (event) => document.body.classList.toggle('som-details', event.target.checked),
+          });
+          content.push(el('label', { class: 'explainer' }, marks, ' ', d.estimated_details));
+        }
         if (d.matchups?.length) content.push(matchupTables(d));
       }
       const stage = el('div', { class: 'card-stage' });
@@ -729,6 +736,7 @@
   });
 
   function clearTeams() {
+    cancel('matchup');
     cancel('teams');
     cancel('team');
     $('team-form').classList.remove('compact');
@@ -780,6 +788,7 @@
   }
 
   async function loadTeam(year, teamId) {
+    cancel('matchup');
     hideError('team-error');
     const root = $('team-result');
     root.replaceChildren();
@@ -860,6 +869,79 @@
       select);
   }
 
+  function matchupResults(data) {
+    const metrics = [
+      ['R', 'Runs'], ['DP', 'Double plays'], ['SB', 'Steals'], ['CS', 'Caught stealing'],
+      ['PO', 'Pickoffs'], ['H&R', 'Hit and run plays'], ['XB_out', 'Outs taking an extra base'],
+    ];
+    const table = el('table', { class: 'accuracy' },
+      el('thead', {}, el('tr', {},
+        el('th', { scope: 'col', text: 'Per 9 innings' }),
+        el('th', { scope: 'col', text: 'Baseline' }),
+        el('th', { scope: 'col', class: 'current', text: 'Selected' }))),
+      el('tbody', {}, metrics.map(([key, label]) => el('tr', {},
+        el('th', { scope: 'row', text: label }),
+        el('td', { text: data.baseline[key].toFixed(2) }),
+        el('td', { class: 'current', text: data.selected[key].toFixed(2) })))));
+    const change = data.run_delta.toFixed(2);
+    const fielders = Object.entries(data.fielders).map(([pos, name]) => `${pos} ${name || '(average)'}`);
+    return el('div', { class: 'matchup-report' },
+      el('section', {},
+        el('h4', { text: `Change in runs per 9 innings  ${change > 0 ? '+' : ''}${change}` }),
+        table,
+        el('p', { class: 'note', text: `${data.half_innings.toLocaleString()} half-innings per trial with repeatable rolls. ` +
+          `The standard error of the change is ${data.standard_error.toFixed(2)} runs. Small differences can come from the rolls alone.` })),
+      el('section', {},
+        el('h4', { text: `Facing ${data.pitcher} · ${data.opponent} (${data.starts} starts)` }),
+        el('p', { class: 'note', text: 'Batting order by plate appearances for this team' }),
+        el('ol', {}, data.lineup.map((name) => el('li', { text: name }))),
+        fielders.length ? el('p', { class: 'note' }, el('b', { text: 'Fielders ' }), fielders.join(' · ')) : null));
+  }
+
+  function matchupPanel(team) {
+    const panel = $('matchup-template').content.cloneNode(true);
+    const form = panel.querySelector('form');
+    const opponent = form.elements.opponent;
+    const league = teamSelect.selectedOptions[0].parentElement.label;
+    for (const group of teamSelect.children) {
+      const copy = el('optgroup', { label: group.label });
+      for (const option of group.children) {
+        if (option.value !== team.team_id) copy.append(option.cloneNode(true));
+      }
+      if (copy.children.length) {
+        opponent.append(copy);
+        if (group.label === league) opponent.value = copy.firstElementChild.value;
+      }
+    }
+    const results = panel.querySelector('#matchup-results');
+    form.addEventListener('change', () => {
+      results.replaceChildren();
+      hideError('matchup-error');
+    });
+    form.addEventListener('submit', async (event) => {
+      event.preventDefault();
+      hideError('matchup-error');
+      const options = {};
+      for (const input of form.querySelectorAll('input')) options[input.name] = input.checked;
+      const done = pending('matchup-busy', 'Playing both trials…', [form.querySelector('fieldset')]);
+      try {
+        const data = await api('matchup', '/api/simulate', {
+          method: 'POST', headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            team: team.team_id, year: team.year, opponent: opponent.value, options,
+          }),
+        });
+        results.replaceChildren(matchupResults(data));
+        announce(`Simulation complete. ${data.selected.R.toFixed(2)} runs per 9 innings.`);
+      } catch (err) {
+        if (!isAbort(err)) showError('matchup-error', err.message);
+      } finally {
+        done();
+      }
+    });
+    return panel;
+  }
+
   function renderTeam(d) {
     const root = $('team-result');
     const panel = el('section', { class: 'panel', 'aria-labelledby': 'team-title' });
@@ -885,6 +967,7 @@
         el('button', { type: 'button', class: 'primary', onclick: () => printTeam(d), text: 'Print sheets' }), save));
     panel.append(controls,
       el('p', { class: 'note', text: 'At 100% scale, four basic sides or two advanced sides fit on each page.' }),
+      matchupPanel(d.team),
       rosterNav(d));
     draw();
     panel.append(grids);

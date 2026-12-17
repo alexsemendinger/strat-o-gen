@@ -39,7 +39,7 @@ except ModuleNotFoundError:
         "(A bare 'pip install flask' may target a different Python "
         "installation on your machine.)")
 
-from stratogen import service
+from stratogen import matchup, service
 from stratogen.examples import EXAMPLES
 from stratogen.lahman import default_db
 from stratogen.render import CARD_CSS, FIT_JS, SHEET_CSS
@@ -299,12 +299,25 @@ def api_teams():
                             for lg, teams in leagues.items()])
 
 
-def _team_args():
-    year = _year(request.args.get("year"))
-    team_id = _text(request.args.get("team"), "team", max_len=8)
-    if not re.match(r"^[A-Za-z0-9]{1,8}$", team_id):
+def _team_id(value):
+    team_id = _text(value, "team", max_len=8)
+    if not re.fullmatch(r"[A-Za-z0-9]{1,8}", team_id):
         raise ApiError("Unknown team.", 404)
-    return year, team_id
+    return team_id
+
+
+def _team_args():
+    return _year(request.args.get("year")), _team_id(request.args.get("team"))
+
+
+@app.route("/api/simulate", methods=["POST"])
+def api_simulate():
+    payload = request.get_json(silent=True)
+    if not isinstance(payload, dict) or set(payload) - {"year", "team", "opponent", "options"}:
+        raise ApiError("Send a year, team, opponent and optional matchup settings.")
+    return jsonify(matchup.simulate(
+        default_db(), _year(payload.get("year")), _team_id(payload.get("team")),
+        _team_id(payload.get("opponent")), payload.get("options", {})))
 
 
 @app.route("/api/team")

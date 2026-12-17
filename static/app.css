@@ -185,6 +185,19 @@ input[type=radio] { accent-color:var(--pine); margin:0; height:18px; width:18px;
 .team-controls fieldset { border:1px solid var(--edge); border-radius:6px; padding:6px 10px 10px; }
 .team-controls legend { padding:0 5px; }
 .team-controls label { font-size:15px; }
+.matchup { margin-top:20px; background:var(--field); border:1px solid var(--rule); border-radius:6px; }
+.matchup summary { cursor:pointer; font-weight:600; padding:12px 16px; }
+.matchup > :not(summary) { margin:0 16px 16px; }
+.matchup fieldset, .calls { display:flex; align-items:center; flex-wrap:wrap; gap:10px 14px; }
+.matchup fieldset { font-size:15px; }
+.matchup select { width:auto; max-width:100%; }
+.calls { flex-basis:100%; }
+.calls input { width:17px; height:17px; accent-color:var(--pine); margin:0; flex:none; }
+.matchup-report { display:grid; gap:20px; grid-template-columns:repeat(auto-fit,minmax(min(360px,100%),1fr)); }
+.matchup-report .note { font-size:14px; }
+.matchup-report ol { columns:2 160px; padding-left:25px; margin:10px 0; }
+.matchup-report li { padding:2px 0; font-size:15px; }
+.matchup-report li::marker { color:var(--brick); font-weight:600; }
 .jump { margin:8px 0; gap:20px; font-size:15px; font-weight:600; }
 .jump select { width:auto; max-width:100%; margin-left:auto; font-size:15px; }
 #result-title, #team-title { scroll-margin-top:14px; }

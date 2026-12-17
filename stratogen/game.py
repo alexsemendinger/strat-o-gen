@@ -28,20 +28,21 @@ Card readings (rulebook-faithful where the rule is known):
   first. Other runners advance one base, except that an *unforced* runner
   on third scores on an A/B grounder only when it is hit to the middle
   infield (2b/ss) with the infield back. C (slow roller) moves everyone up.
-  `+`/`++` (infield-in / runner-held alternates) read as ordinary outs.
+  `+`/`++` read as ordinary outs unless optional positioning activates `++`.
 - Flyballs: A = deep, every runner advances one base; B = runner on third
   tags and scores (sacrifice fly), others hold; C = shallow, all hold. No
   advancement once the catch is the third out.
 - X-chart chances resolve with league-average defense: X_SINGLE_RATE
   singles, an era-scaled share of one-base errors, otherwise an out of the
   X's batted-ball type (a groundout is a DP-ball A at an era-aware share,
-  else B/C as printed on real pitcher cards; a flyout B or C; a lineout or
-  popout X an air out that holds the runners).
+  else B/C as printed on real pitcher cards; a flyout B or C; an air out
+  for a lineout or popout X). Named defenders can modify the hit/error rates.
 - `N-HR` reads as a home run, or as SINGLE** for a batter whose power
   rating is W (see card_power_rating / the `power_of` hook). Transcription
   shorthand (`gb (ss) A+`, `fly (lf) B?`, `SI**`, `lo (2b) max`, `HBP
   plus injury`) reads like the canonical text, and a printed hit location
-  (`SINGLE** (lf)`) is ignored; anything unrecognizable is a plain out.
+  (`SINGLE (lf)`) can select an outfield arm in strategy play. Anything
+  unrecognizable is a plain out.
 - Platoon play (advanced cards, see platoon_grid): an AdvancedCard batter
   reads his grid for the pitcher's throwing hand, an AdvancedCard pitcher
   his grid for the batter's effective hand (switch hitters bat opposite
@@ -55,7 +56,7 @@ own rates, each a closed-form function of Lahman league totals (Teams,
 Pitching, catchers' Fielding — see league_game_rates):
 - hit-by-pitch: league HBP per PA, taken out of the out readings of any
   card that prints no HBP results (card outs absorbed that mass);
-- errors: league E per PA. ROE_SHARE of them put the batter on (one-base
+- errors: league E per PA. _roe_share(year) put the batter on (one-base
   error): X chances carry an error rate X_ERROR_PROPENSITY times that of
   an ordinary out reading (anchored so modern seasons average X_ERROR_RATE;
   ~40% of all errors), ordinary out readings the rest; the others are
@@ -75,14 +76,14 @@ Pitching, catchers' Fielding — see league_game_rates):
 - double plays: the average card's DP-grounder share comes from the
   league's GIDP rate normalized to DP_REF_ON_BASE (the engine creates the
   DP situations itself, so high-OBP eras mustn't count them twice).
+  The remaining plays include simultaneous strikeout / caught stealing,
+  runners doubled off on liners, and outfield throws after catches.
 Opportunity counts (PAs with runners on, bunt and IBB situations, arrivals
 at first) are linear in the league's times-on-base rate; those constants,
 ROE_SHARE and X_DP_SHARE were calibrated on training league-seasons
 (1904-2024, years divisible by 4) and verified on the other 1901-2024
-seasons. Pickoffs, hit-and-run, outfield arms, the infield-in / holding
-decisions, and double plays other than DP grounders and max-effort
-lineouts (strike-'em-out-throw-'em-out, liners or flies doubling a runner
-off, outfield assists) are not simulated.
+seasons. A strategy may optionally handle steals, pickoffs, defensive
+alignment, hit-and-run, outfield arms and individual X-chart fielding.
 """
 
 from __future__ import annotations
@@ -171,6 +172,7 @@ class HalfInning:
     runs: int = 0
     events: Counter = field(default_factory=Counter)
     fresh: object = None   # runner who just reached first (steal candidate)
+    caught_stealing: bool = False  # possible first half of a strikeout DP
 
     def _score_from(self, base: int):
         if self.bases[base] is not None:
@@ -331,6 +333,7 @@ RUNNERS_ON_BASE = (0.146, 1.015)    # P(runners on at a PA) = a + b * on base
 BUNT_SITUATION = (0.035, 0.161)     # P(0 out, on 1st/2nd, 3rd open) = a + b * on base
 IBB_SITUATION = (-0.047, 0.618)     # P(1st open, on 2nd/3rd) = a + b * on base
 ROE_SHARE = 0.56    # share of league errors that put the batter on (fit to training runs)
+DEAD_BALL_ROE_SLOPE = .035  # see _roe_share and tools/engine_sweep.py --flat-errors
 # Error odds of an X chance relative to an ordinary out reading, anchored
 # so 1993-2024 seasons average X_ERROR_RATE.
 X_ERROR_PROPENSITY = 2.65
@@ -386,6 +389,9 @@ class LeagueContext:
     sac_bunt: float = 0.0
     intentional_walk: float = 0.0
     on_base: float = 0.0        # league times on base per PA (for reference)
+    strikeout_cs: float = 0.0   # share of adjacent CS + strikeouts on the same pitch
+    line_double: float = 0.0    # ordinary lineouts, occupied bases, <2 outs
+    fly_double: float = 0.0     # same, for a caught fly
 
 
 NEUTRAL_CONTEXT = LeagueContext()
@@ -481,6 +487,47 @@ def _imputed_steal_success(year: int) -> float:
     return 0.6
 
 
+def _extra_double_plays(dp, gidp, pa_per_27, runners_on, so, cs, plain_out):
+    """Budget plays beyond grounders without adding extra CS or strikeouts.
+
+    Retrosheet training years (every fourth year 1908-2024) give roughly
+    .03 simultaneous K/CS per 38 PA. The runner must already have been
+    caught attempting second with <2 outs. In low-steal seasons count
+    only as many pairs as the cards and running game actually supply.
+    Reserve the automatic liner (1/216 PA) before estimating the chance
+    of another out on an ordinary catch. An ordinary liner is much
+    likelier to strand a runner off base than a long fly.
+    """
+    if not dp:
+        return 0.0, 0.0, 0.0
+    adjacent = (2 / 3) * cs * so
+    paired = min(adjacent, .033 / pa_per_27)
+    # Effective exposure to a catch with a runner aboard and <2 outs,
+    # including the distribution of outs on generated average cards.
+    # Fitted on the training seasons' total DPs, leaving GIDP alone.
+    eligible = .64 * runners_on
+    auto = 1 / CHANCES_PER_CYCLE
+    left = max(0.0, dp - gidp - paired - eligible * auto)
+    liners = max(0, .10 * plain_out - auto)
+    flies = .32 * plain_out + .027  # ordinary flies plus converted X flies
+    line_rate = min(.5, left / max(.0001, eligible * (liners + .15 * flies)))
+    return (paired / adjacent if adjacent else 0.0, line_rate, .15 * line_rate)
+
+
+def _roe_share(year):
+    """Estimate the error mix without changing total errors.
+
+    With one error mix, 1904/08/12/16 training leagues' simulated/real
+    runs drifted up ~.007 per year. Moving the ROE share from .41 to .71
+    raised that ratio by ~.05. Use a bounded, slightly shrunk slope in
+    the dead-ball era only. This is a proxy fitted to runs, not measured
+    ROE data. Missing caught-steal counts also confound this period.
+    """
+    if year and 1901 <= year <= 1919:
+        return min(.80, max(.38, ROE_SHARE + DEAD_BALL_ROE_SLOPE * (1911 - year)))
+    return ROE_SHARE
+
+
 def _context_from_rates(year, league, *, pa_per_27, h, bb, so, hr, singles,
                         hbp, sh=0.0, ibb=0.0, gidp=None,
                         game: dict) -> LeagueContext:
@@ -498,7 +545,8 @@ def _context_from_rates(year, league, *, pa_per_27, h, bb, so, hr, singles,
     # every reached-on-error, since card outs derive from AB - H.
     out_reading = max(0.05, 1.0 - h - bb - so)
     e_pa = per_pa("E")
-    roe_pa = ROE_SHARE * e_pa
+    roe_share = _roe_share(year)
+    roe_pa = roe_share * e_pa
     x_error = min(0.5, X_ERROR_PROPENSITY * roe_pa / out_reading) \
         if e_pa else X_ERROR_RATE
     x_roe_pa = x_error * X_CHANCE_SHARE
@@ -506,7 +554,7 @@ def _context_from_rates(year, league, *, pa_per_27, h, bb, so, hr, singles,
     hbp_per_out = min(0.5, hbp / plain_out)
     roe_per_out = min(0.5, max(0.0, roe_pa - x_roe_pa) / max(0.05, plain_out - hbp))
     non_hr_hits = max(0.01, h - hr)
-    hit_error = min(0.5, (1.0 - ROE_SHARE) * e_pa / non_hr_hits)
+    hit_error = min(0.5, (1.0 - roe_share) * e_pa / non_hr_hits)
 
     # Steals: league attempts per time on first base, per fresh arrival.
     on_first = singles + bb + hbp + roe_pa
@@ -528,12 +576,15 @@ def _context_from_rates(year, league, *, pa_per_27, h, bb, so, hr, singles,
     from .generate import _DEFAULT_PROFILE, hit_profile
     if gidp is None and game.get("DP"):
         gidp = GIDP_PER_DP * per_pa("DP")
+    runners_on = min(0.95, RUNNERS_ON_BASE[0] + RUNNERS_ON_BASE[1] * on_base)
+    paired, line_dp, fly_dp = _extra_double_plays(
+        per_pa("DP"), gidp or 0, pa_per_27, runners_on, so, attempts - sb,
+        plain_out - hbp - max(0, roe_pa - x_roe_pa))
     if gidp:
         gidp *= DP_REF_ON_BASE / max(0.1, on_base)
         batter_gb_a = hit_profile({"AB": 600, "GIDP": gidp * 600}, pa=600)["gb_a"]
     else:
         batter_gb_a = _DEFAULT_PROFILE["gb_a"]
-    runners_on = min(0.95, RUNNERS_ON_BASE[0] + RUNNERS_ON_BASE[1] * on_base)
     wp, pb, bk = (per_pa(s) / runners_on for s in ("WP", "PB", "BK"))
 
     # Sacrifice bunts and intentional walks (both outside the cards' PA).
@@ -549,7 +600,7 @@ def _context_from_rates(year, league, *, pa_per_27, h, bb, so, hr, singles,
         wild_pitch=wp, passed_ball=pb, balk=bk,
         sac_bunt=min(0.9, sh / bunt_spots) if bunt_spots > 0 else 0.0,
         intentional_walk=min(0.9, ibb / ibb_spots) if ibb_spots > 0 else 0.0,
-        on_base=on_base)
+        on_base=on_base, strikeout_cs=paired, line_double=line_dp, fly_double=fly_dp)
 
 
 @lru_cache(maxsize=None)
@@ -615,7 +666,7 @@ def resolve_context(context, pitcher: Card | None = None) -> LeagueContext:
 
 # --- outcome resolution ------------------------------------------------------------
 
-def _maybe_gamble(state: HalfInning, rng: random.Random, batter_base: int):
+def _maybe_gamble(state: HalfInning, rng: random.Random, batter_base: int, arm=0):
     """The no-asterisk extra-base attempt (rulebook 2.2) by the lead runner
     who was already on base; the batter (on `batter_base`) never goes."""
     lead = None
@@ -626,7 +677,7 @@ def _maybe_gamble(state: HalfInning, rng: random.Random, batter_base: int):
     if lead is None:
         return
     runner = state.bases[lead]
-    effective = _speed(runner) + (2 if state.outs == 2 else 0)
+    effective = _speed(runner) + (2 if state.outs == 2 else 0) + arm
     if effective < GAMBLE_THRESHOLD:
         return
     state.events["XB_try"] += 1
@@ -703,17 +754,18 @@ def _lineout(state: HalfInning, reading: _Reading):
             state.bases[base] = None
             state.outs += 1
             doubled += 1
-    if doubled:
+    if doubled == 2:
+        state.events["TP"] += 1
+    elif doubled == 1:
         state.events["DP"] += 1
-        if doubled >= 2:
-            state.events["TP"] += 1
+        state.events["DP_MAX"] += 1
 
 
 def _x_out(reading: _Reading, rng: random.Random, ctx: LeagueContext) -> _Reading:
     """The batted-ball out an X chance becomes when the fielder converts it:
     a groundout is an A (double-play ball) with the context's share, else
-    B/C in the proportion printed on real pitcher cards; a flyout is B or C;
-    a lineout or popout X is an air out that holds the runners."""
+    B/C in the proportion printed on real pitcher cards; a flyout is B or C.
+    An air out uses the same runner rules as its ordinary counterpart."""
     upper = reading.text.upper().lstrip()
     if "CATCH" in upper:
         return _reading("foulout (c)")
@@ -732,7 +784,7 @@ def _x_out(reading: _Reading, rng: random.Random, ctx: LeagueContext) -> _Readin
 
 def apply_outcome(state: HalfInning, text: str, batter_running, rng: random.Random,
                   context: LeagueContext | None = None, *, power: str | None = None,
-                  inject_hbp: bool = False) -> None:
+                  inject_hbp: bool = False, strategy=None, batter=None, pitcher=None) -> None:
     """Resolve one card reading against the base/out state.
 
     `batter_running` is what goes on base for the batter (a Runner or a
@@ -742,6 +794,7 @@ def apply_outcome(state: HalfInning, text: str, batter_running, rng: random.Rand
     extra-base error, and X chances use the era's error rate.
     """
     ctx = context or NEUTRAL_CONTEXT
+    caught, state.caught_stealing = state.caught_stealing, False
     events = state.events
     events["PA"] += 1
     reading = _reading(text)
@@ -752,9 +805,11 @@ def apply_outcome(state: HalfInning, text: str, batter_running, rng: random.Rand
     if category == XCHANCE:
         events["X"] += 1
         roll = rng.random()
-        if roll < X_SINGLE_RATE:
+        x_hit, x_err = (strategy.x_rates(reading, X_SINGLE_RATE, ctx.x_error)
+                        if strategy is not None else (X_SINGLE_RATE, ctx.x_error))
+        if roll < x_hit:
             category, stars = SINGLE, 0
-        elif roll < X_SINGLE_RATE + ctx.x_error:
+        elif roll < x_hit + x_err:
             events["E_X"] += 1
             _reach_on_error(state, batter_running)
             return
@@ -769,6 +824,13 @@ def apply_outcome(state: HalfInning, text: str, batter_running, rng: random.Rand
             _reach_on_error(state, batter_running)
             return
 
+    if strategy is not None:
+        reading, category, stars = strategy.adjust(
+            state, reading, category, stars, batter_running, batter, pitcher, ctx, rng)
+        if category is None:
+            # A hit-and-run can resolve the steal and strikeout together.
+            state.caught_stealing = False
+            return
     if category in (SINGLE, DOUBLE, TRIPLE, HR):
         events["H"] += 1
     if category == HR:
@@ -783,21 +845,21 @@ def apply_outcome(state: HalfInning, text: str, batter_running, rng: random.Rand
         state.advance_all(2)
         state.bases[1] = batter_running
         if stars == 0:
-            _maybe_gamble(state, rng, batter_base=1)
+            _maybe_gamble(state, rng, batter_base=1, arm=strategy.arm(reading) if strategy else 0)
     elif category == SINGLE:
         state.advance_all(1)
         if stars >= 2:
             state.advance_all(1)
         state.bases[0] = batter_running
         if stars == 0:
-            _maybe_gamble(state, rng, batter_base=0)
+            _maybe_gamble(state, rng, batter_base=0, arm=strategy.arm(reading) if strategy else 0)
     elif category in (WALK, HBP):
         events["BB" if category == WALK else "HBP"] += 1
         state.force_advance()
         state.bases[0] = batter_running
         return
     else:
-        _out(state, reading, batter_running)
+        _out(state, reading, batter_running, ctx, rng, caught)
         return
     # a hit: maybe an outfield error lets everyone take one more base
     if ctx.hit_error and state.outs < 3 and rng.random() < ctx.hit_error:
@@ -806,17 +868,34 @@ def apply_outcome(state: HalfInning, text: str, batter_running, rng: random.Rand
         state.advance_all(1)
 
 
-def _out(state: HalfInning, reading: _Reading, batter):
+def _out(state: HalfInning, reading: _Reading, batter, ctx, rng, caught):
     kind = reading.kind
     if kind == "strikeout":
         state.events["SO"] += 1
         state.outs += 1
+        if caught and ctx.strikeout_cs and rng.random() < ctx.strikeout_cs:
+            # The CS already removed its runner and charged the first out.
+            state.events["DP"] += 1
+            state.events["DP_K_CS"] += 1
     elif kind == "groundball":
         _groundball(state, reading, batter)
-    elif kind == "flyball":
-        _flyball(state, reading)
-    elif kind == "lineout":
-        _lineout(state, reading)
+    elif kind in ("flyball", "lineout"):
+        fly = kind == "flyball"
+        rate = ctx.fly_double if fly else ctx.line_double
+        if rate and not reading.max_outs and state.outs < 2:
+            base = state.lead_base()
+            if base is not None and rng.random() < rate:
+                # A throw beats the lead runner tagging up or returning
+                # to the bag. No sacrifice fly or run on a failed tag.
+                state.bases[base] = None
+                state.outs += 2
+                state.events["DP"] += 1
+                state.events["DP_FLY" if fly else "DP_LINE"] += 1
+                return
+        if fly:
+            _flyball(state, reading)
+        else:
+            _lineout(state, reading)
     else:                               # popout, foulout, unrecognized
         state.outs += 1
 
@@ -914,7 +993,7 @@ def average_advanced_card(league: dict, card_type: str, hand: str,
     read off pitcher grids as its own homers) or average_advanced_pitcher_
     chances (home runs printed N-HR). Printed shares are the league's
     matchup frequencies."""
-    from .generate import (average_advanced_batter_chances,
+    from .generate import (advanced_grounders, average_advanced_batter_chances,
                            average_advanced_pitcher_chances, hit_profile,
                            layout_card, pitcher_hit_profile)
     ctx = platoon.league_context(league)
@@ -926,6 +1005,7 @@ def average_advanced_card(league: dict, card_type: str, hand: str,
             profile["gb_a"] = league_context(year, league["league"]).batter_gb_a
         except (KeyError, TypeError):
             pass
+        profile["advanced_grounders"] = advanced_grounders(profile, league, "batter")
         for p in platoon.HANDS:
             cell = ctx.cell_league(p, effective_hand(hand, p))
             grid = layout_card(
@@ -938,6 +1018,7 @@ def average_advanced_card(league: dict, card_type: str, hand: str,
         header = ["running 1-13"]
     else:
         profile = pitcher_hit_profile({"TBF": 600}, league)
+        profile["advanced_grounders"] = advanced_grounders(profile, league, "pitcher")
         freq = {h: ctx.freq(hand, h) for h in platoon.HANDS}
         for h in platoon.HANDS:
             grid = layout_card(
@@ -1019,15 +1100,17 @@ class GameSimulator:
     `grid_selector(card, opponent)` returns the card/grid to read (default
     platoon_grid), and `power_of(card)` returns 'N'/'W' for N-HR readings
     (default platoon_power against this pitcher: an advanced batter's grid
-    power, else a 'Power-X' header line).
+    power, else a 'Power-X' header line). Pass a strategy.Strategy to
+    simulate manager decisions and named defenders (docs/STRATEGY.md).
     """
 
     def __init__(self, lineup: list, pitcher, seed: int = 0,
-                 context=None, *, grid_selector=None, power_of=None):
+                 context=None, *, grid_selector=None, power_of=None, strategy=None):
         self.lineup = list(lineup)
         self.pitcher = pitcher
         self.rng = random.Random(seed)
         self.context = resolve_context(context, pitcher)
+        self.strategy = strategy
         self.grid_selector = grid_selector or platoon_grid
         self._next_batter = 0
         self._runners = [Runner(card_running_rating(c), card_stealing_rating(c))
@@ -1088,6 +1171,9 @@ class GameSimulator:
         a runner on first or second, third open). Returns True when the
         batter's turn was used up without reading a card."""
         ctx, rng, bases, events = self.context, self.rng, state.bases, state.events
+        state.caught_stealing = False
+        if self.strategy is not None and self.strategy.before_pitch(state, self.pitcher, ctx, rng):
+            return False
         fresh, state.fresh = state.fresh, None
         if fresh is not None and bases[0] is fresh and bases[1] is None:
             events["opp_steal"] += 1
@@ -1103,12 +1189,14 @@ class GameSimulator:
                     events["CS"] += 1
                     if state.outs >= 3:
                         return False
+                    state.caught_stealing = True
         if bases[0] is None and bases[1] is None and bases[2] is None:
             return False
         events["opp_runners"] += 1
         u = rng.random()
         free = ctx.wild_pitch + ctx.passed_ball + ctx.balk
         if u < free:
+            state.caught_stealing = False
             kind = ("WP" if u < ctx.wild_pitch else
                     "PB" if u < ctx.wild_pitch + ctx.passed_ball else "BK")
             events[kind] += 1
@@ -1120,7 +1208,8 @@ class GameSimulator:
                 bases[0] = state.fresh = batter
                 return True
         if (state.outs == 0 and bases[2] is None
-                and (bases[0] is not None or bases[1] is not None)):
+                and (bases[0] is not None or bases[1] is not None)
+                and not (self.strategy and self.strategy.moving(state))):
             events["opp_bunt"] += 1
             if ctx.sac_bunt and rng.random() < ctx.sac_bunt:
                 events["SH"] += 1
@@ -1144,6 +1233,7 @@ class GameSimulator:
             text, card = self._read_card(self.lineup[idx])
             apply_outcome(state, text, runner, self.rng, self.context,
                           power=self._power[idx],
+                          strategy=self.strategy, batter=self.lineup[idx], pitcher=self.pitcher,
                           inject_hbp=(self._add_hbp[idx]
                                       and not self._card_has_hbp(card)))
             if state.bases[0] is runner:

@@ -56,6 +56,14 @@ There are no additional setup steps for the historical data.
 - **36 sample cards** in six groups. Try Shohei Ohtani as both a batter
   and a pitcher in 2022, or compare seasons with the year picker and arrows.
   Each selection generates both sides from the same stats as a search.
+- **Optional annotations.** On the advanced side, select **Show estimated
+  symbols and stealing details** to include them on screen and in print.
+  The [notation guide](docs/CARD_DETAILS.md) describes the evidence and
+  uncertainties. The marks don't change the ordinary results.
+- **Simulate a matchup** on the Team set tab. Try holding runners,
+  pickoffs, a hit and run, playing the infield in, or using individual
+  fielders. Compare runs, steals and double plays against the same
+  starter with average defense and no optional tactics.
 - **Actual vs. basic vs. advanced** in one table. On the advanced side,
   open **Compare by opponent hand** to see the counts behind each grid
   when play-by-play is available. For example, Aaron Judge hit 16 homers
@@ -101,11 +109,18 @@ Same player + year always produces the same card.
 
 Real Strat-O-Matic is played with whole teams. In the app's **Team set**
 tab, pick a season to list its teams (by league, in standings order, with
-W-L), then a team: every card on the roster is made in well under a second
-and shown as a grid (basic or advanced sides), with **Print sheets** (basic
+W-L), then a team. The app shows the eligible roster as a grid (basic or advanced sides), with **Print sheets** (basic
 sides, advanced sides, or both) and **Save team sheet** (a standalone
 printable HTML file). Command line:
 `python3 generate_card.py --team NYA --year 1927 [--sides basic|advanced|both] [--html FILE]`.
+
+Open **Simulate a matchup** and choose another team from the same
+year. The nine eligible batters with the most plate appearances face
+the opposing starter with the most starts. The app uses the batting
+team's league, keeps the pitcher in throughout and compares 48 batches
+of 135 half-innings per setting. The displayed standard error gives a
+sense of how much the run difference could vary from dice rolls alone.
+This is a batting comparison. It omits fatigue and substitutions.
 
 - **Who gets a card:** batters with about 50 plate appearances *for this
   team* over a 154-game season and pitchers with about 20 innings, scaled
@@ -170,7 +185,11 @@ cards 26/48/10/16/0, as measured on the real cards), a letter (the
 player's groundball-A share from his GIDP rate) and a fielder by quota,
 so every card realizes its mix. The max-effort lineout and the injury sit
 on 1-chance rows (dice 2/12) as on every real card, and `++` goes on
-groundball-A results.
+groundball-A results. On advanced grids, pitcher grounders carry
+51% A and batter grounders give 26.5% of non-A chances to C. The
+generator transfers the pitcher's expected A chances from the batter's
+league-average budget, preserving the combined double-play rate before
+layout rounding and clamping.
 
 ## How we know the cards are good
 
@@ -385,8 +404,12 @@ Other simplifications:
   gets a 4 if he has at least 15 games elsewhere. A Gold Glove at that
   position in the current or preceding four seasons can improve a 3 or
   worse by one grade. The award alone helps just two players in the
-  sample. Across 34 position players the mean absolute error dropped
+  original sample. Across 34 position players the mean absolute error dropped
   from 0.581 to 0.522 grades (0.537 refitting with each player held out).
+  A separate [2025 ratings guide check](data/evidence/README.md) matched
+  1,181 positions for 580 fielders. The two adjustments improved exact
+  agreement from 365 to 435 and mean absolute error per player from
+  0.841 to 0.782. The award alone helped 10 players and hurt 3.
   Box scores still miss scouting judgments, including some elite fielders
   and relievers rated 4 on otherwise average numbers.
   Before 1954 the fielding data has no AL/NL corner-outfield split: the
@@ -425,96 +448,107 @@ Other simplifications:
 
 ## Game dynamics are tested too
 
-Per-PA rates aren't the whole game, so `stratogen/game.py` is a
-simplified basic-game engine that plays full innings with real
-baserunners. It has two layers.
+`stratogen/game.py` plays full innings, tracking individual runners,
+outs and the next batter. The default simulation uses the league's
+average defense. Pass `strategy=Strategy(...)` to `GameSimulator` to
+compare pickoffs, holding runners, hit-and-run plays, a drawn-in infield
+and named defenders with individual range, error and arm ratings.
+[Fielding and strategy](docs/STRATEGY.md) describes those optional
+assumptions and includes a runnable example. The accuracy figures below
+use the default settings.
 
-**Card rules.** `*`/`**` advancement (`**` on a single or a double moves
-every runner exactly two bases, no further; `*` one base on a single);
-the no-asterisk running gamble (d20 vs the rating of the lead runner
-already on base, +2 with two outs; the batter-runner never goes);
-groundball A = double play, B = force at second with the batter safe,
-C = everyone moves up, with an unforced runner on third scoring on A/B
-grounders only when they're hit to the middle infield; flyball A = every
-runner tags, B = sacrifice fly, C = hold; "into as many outs as
-possible" lineouts (a triple play with two on); X chances resolved as
-singles, errors, or the batted-ball out they are (DP grounders and sac
-flies included; lineout/popout X hold the runners); `N-HR` by the
-batter's power rating. The groundball/flyball readings follow the basic
-chart as SOM league rule sheets describe it; the official chart isn't
-reproduced. Advanced (platoon) cards play too: a batter reads his grid
-for the pitcher's throwing hand, a pitcher his grid for the batter's
-effective hand (switch hitters bat opposite the pitcher), and a Power-W
-batter reads the pitcher's `N-HR` as `SINGLE**`.
+**Card readings.** A starred single advances everyone one base. Two
+stars on a single or double advance each runner exactly two bases. On
+an unmarked hit, the lead runner already on base can try for an extra
+base using his running rating, with a two-point boost at two outs.
+Groundball A can start a double play, B forces a runner at second and C
+advances the runners. An unforced runner on third scores on A/B
+grounders only through the middle infield. On a fly A everyone tags,
+on B the runner at third tags, and on C everyone holds. A maximum-outs
+liner can become a triple play. X chances resolve to singles, errors
+or the corresponding batted-ball outs. Advanced cards use each
+opponent's hand, with switch hitters batting opposite the pitcher.
+A Power-W batter reads a pitcher's `N-HR` as `SINGLE**`.
 
-**League context.** What cards don't carry is added at each
-league-season's own rates, from the Lahman league totals of the Teams,
-Pitching and catchers' Fielding tables (`league_context(year, league)`,
-cached): hit-by-pitch (taken from out readings, where card outs absorbed
-it; advanced batter grids print it themselves); errors (56%
-reached-on-error — about 37% of all errors, two-thirds of the ROE,
-through the X chart, the rest from ordinary outs — and 44% extra-base
-errors on hits; card outs come from AB−H, so they already contain every
-ROE and nothing is counted twice); stolen-base attempts and success
-scaled by the runner's `stealing-X` letter (multipliers measured from
-1951-2024 player-seasons; CS imputed from nearby seasons where it wasn't
-recorded); wild pitches, passed balls and balks; sacrifice bunts and
-intentional walks (both outside the cards' plate appearances; pre-1931
-SH that include sacrifice flies are corrected). Opportunity rates and
-the two error/DP shares are small constants calibrated on **training**
-league-seasons (every year divisible by 4, 62 of them) and verified on
-the 186 **held-out** ones; they were last re-fit after the card changes
-(quota-allocated outs, fixed `*`/`**` shares) and the `DOUBLE**` fix,
-and verified again after the X hit rate moved to 4.1 and the `*`/`**`
-shares were refitted on the larger corpus.
+**League context.** `league_context(year, league)` uses Lahman's Teams,
+Pitching and catcher Fielding totals. Basic cards absorb HBP into outs,
+so the engine restores them from out readings. Advanced batter grids
+carry their own HBP. The runner's stealing grade scales attempts and
+success using 1951–2024 player data. When caught stealing went
+unrecorded, nearby seasons supply the success estimate. Wild pitches,
+passed balls and balks advance runners. Sacrifice bunts and intentional
+walks occur outside the card readings. Seasons that include sacrifice
+flies in sacrifice hits get an estimated bunt count.
 
-**Accuracy.** League-average lineups (27 independently laid-out average
-batter cards against 4 average pitcher cards, 30,000 half-innings) vs
-the real league, per nine innings (27 outs — real games average ~8.9
-innings), all 248 AL/NL seasons 1901-2024:
+**Double plays.** The existing grounder model fits GIDP per opportunity
+and uses 82% of league DP to estimate missing GIDP. A runner caught
+stealing and a batter striking out can now make two outs on the same
+pitch. The engine pairs existing events, preserving the steal and
+strikeout counts. Retrosheet training years from 1908 through 2024
+show about 0.03 such plays per 38 plate appearances. After reserving
+grounders, these pairs and automatic lineouts, the league's remaining
+DP rate sets the probability of doubling off the lead runner on an
+ordinary liner or caught fly. A failed tag scores neither a run nor
+a sacrifice fly. Triple plays count separately.
 
-| era | train R sim/real | held-out R sim/real |
+Held-out double plays rose from 0.888 to **0.992 of real**, with
+96% of seasons within ±10%. Grounded double plays were 0.991 of real
+in the 78 held-out seasons with complete pitching GIDP. The simulated
+breakdown per 27 outs averaged 0.762 grounders, 0.040 automatic
+lineouts, 0.025 strikeout/steal pairs, 0.046 ordinary liners and 0.029
+caught flies. These components approximate the mix. The calibration
+target is total DP, and the engine uses the season's own league rates.
+Era differences remain. Held-out DP averages 0.946 of real in
+1901–1919, 1.051 in 1942–1960 and 0.938 in 2010–2024.
+
+**Dead-ball scoring.** Normally 56% of errors put the batter on base
+through X chances or other outs. The rest give an extra base on a hit.
+On the 1904, 1908, 1912 and 1916 training leagues, the simulated/real
+runs ratio with that fixed split rose by 0.65 percentage points per
+year. Moving the share from 41% to 71% raised the ratio by about five
+points. For 1901–1919 the fitted share therefore falls 3.5 points per
+year from a 56% midpoint in 1911, bounded at 38–80%. Total error rates
+still come from each league. This is a proxy for the run cost of errors.
+Actual error shares, unrecorded caught stealing and other baserunning
+outs are difficult to separate in this period.
+
+On the 30 held-out dead-ball league-seasons, keeping the DP model fixed
+and changing only the error model reduced annual drift from +0.601 to
++0.109 percentage points. Root mean square error in runs fell from
+4.13% to **1.89%**. All 30 finished within ±5% of actual scoring.
+
+**Accuracy.** The sweep plays 27 independently laid-out average batter
+cards against four average pitcher cards for 30,000 half-innings per
+AL/NL league-season. It compares runs per 27 outs to the real league,
+since real games average about 8.9 innings. Constants were fitted on
+the 62 league-seasons with years divisible by four and checked on the
+other 186. Parentheses show the standard deviation of the ratios.
+
+| Era | Training runs, simulated/real | Held-out runs, simulated/real |
 |---|---|---|
-| 1901-1919 | 1.001 (sd 0.040) | 0.996 (sd 0.041) |
-| 1920-1941 | 1.013 (0.027) | 1.004 (0.024) |
-| 1942-1960 | 1.015 (0.012) | 1.013 (0.017) |
-| 1961-1976 | 1.010 (0.016) | 1.015 (0.012) |
-| 1977-1992 | 1.024 (0.021) | 1.015 (0.018) |
-| 1993-2009 | 1.013 (0.015) | 1.019 (0.017) |
-| 2010-2024 | 1.004 (0.025) | 1.011 (0.024) |
-| all | 1.011 (sd 0.024), range 0.961-1.081 | 1.010 (sd 0.025), range 0.927-1.072 |
+| 1901–1919 | 1.006 (0.019) | 0.999 (0.019) |
+| 1920–1941 | 1.005 (0.025) | 0.998 (0.024) |
+| 1942–1960 | 0.996 (0.011) | 1.001 (0.016) |
+| 1961–1976 | 1.008 (0.023) | 1.007 (0.013) |
+| 1977–1992 | 0.998 (0.019) | 1.003 (0.019) |
+| 1993–2009 | 1.003 (0.018) | 1.013 (0.015) |
+| 2010–2024 | 1.004 (0.020) | 1.007 (0.022) |
+| All | 1.003 (0.019), range 0.956–1.056 | 1.004 (0.019), range 0.962–1.051 |
 
-All but one of the 248 seasons land within ±8% (the extremes are 1916 NL
-at +8.1% and 1901 AL at −7.3%); 94% of the training and 95% of the
-held-out seasons are within ±5%. On the held-out seasons the other rates
-average 0.99-1.02 of real; SB, CS, HBP, E, WP, SH and GIDP are within ±10%
-in 95-100% of seasons, PB in 89% and IBB in 78%. Reproduce with
-`python3 tools/engine_sweep.py` (a few minutes; `--out` saves per-season
-detail). Double plays turned run 0.89 of real by design: the engine
-turns DP grounders and max-effort lineouts only, not strike-'em-out-
-throw-'em-out, liners or flies doubling a runner off, or outfield
-assists. Weak spots: the dead-ball era drifts with the year (1901-1907
-seasons score up to 7% low, 1914-1919 up to 8% high), sacrifice flies run
-~6% high, and balks are noisy.
+All 248 league-seasons fall within ±6% of real runs. Only the 1968 AL
+(+5.56%) and 2002 NL (+5.06%) exceeded ±5%. The lowest was the 1932 AL
+(−4.39%). Held-out SB, CS, HBP, E, DP, GIDP, WP and SH land within
+±10% in at least 95% of seasons that recorded them. Less consistent
+events include passed balls (88% within ±10%), intentional walks
+(80%), sacrifice flies (68%, averaging 2.2% high) and balks (67%).
 
-Before the league layer, the engine scored about 13% below real (sd 6%,
-as low as −35%); a 0.75-1.05 band hid the gap. Adding the mechanics one
-at a time (runs per 27 outs, 1901-2024 mean, in % of real runs): rule
-fixes and card recalibration +1%, HBP +4%, errors +9%, WP/PB/BK +3%,
-steals −2% (caught stealing outweighs stolen bases), sacrifice bunts
-−2.5%, IBB +1%. In the dead-ball era errors alone are worth +22%.
-
-The test suite pins each base-running rule with unit tests and checks
-fifteen sampled seasons (three of them training) for runs within ±9%
-per season and no era bias, SB/CS/HBP/E/GIDP/WP/PB/SH near the league's
-rates (DP turned near its 0.89 expectation; per-season bands never
-tighter than three standard errors of the season's event count), era
-ordering, and that symbols, running and stealing ratings measurably move
-scoring. League-average advanced cards (`average_advanced_card`, the
-league's L/R/switch mix with Power-W batters, against an average lefty
-and righty) score within the same ±9% in three sampled seasons. Not
-simulated: pickoffs, hit-and-run, outfield arms, and infield-in /
-holding decisions.
+Run `python3 tools/engine_sweep.py --out sweep.json` to reproduce the
+table and save per-season details. Add `--flat-errors` for the fixed
+error mix control in 1901–1919. The shorter test suite checks 15 sampled
+seasons with a ±9% runs band, event rates, double-play accounting, era
+ordering and the effects of symbols and runner ratings. League-average
+advanced cards with the league's mix of left, right and switch hitters
+and weak power also score within ±9% in three sampled seasons.
 
 ## Advanced-side ratings
 
@@ -527,30 +561,36 @@ ratings that still use that fit. Where both sets informed a change the
 table gives the combined results and available leave-one-player-out
 (LOO) checks. The undated and Hall of Fame composite cards are excluded.
 The four unofficial pitchers supply weaker checks only.
+We also checked ratings against [a 2025 community guide](data/evidence/README.md)
+and [historical league records](data/evidence/ARCHIVAL.md). These secondary
+checks are separate from the printed-card comparisons. On 49 historical
+pitchers the new hold estimate reduced mean error from 2.65 to 1.78.
+Starter endurance matched 19 of 26, up from 10 of 26. All 26 were within one.
 
 | Rating | Basis | Agreement |
 |---|---|---|
 | Error `eN` (fielders) | Errors per full game × season length (154/162): an absolute rate, not peer-relative. Cameo positions pool two prior seasons, then are floored at 2× the league rate; catchers net out 0.055 throwing errors per steal attempt | 11/19 exact, 16/19 within 1, all within 3; held out 10/19, 16/19 (Ramos 2010, a 21-game catcher with no errors, prints e8) |
 | Error `eN` (pitchers) | Errors per 9 IP × season length | 7/7 exact (unofficial 4/4 within 1); held out 3/4, 4/4 within 1 |
-| Outfield arm `(±N)` | Position-adjusted assists relative to each year's regulars, combining up to three seasons weighted by the square root of expected assists | 8/23 exact, 18/23 within one, up from 3 and 13. Player-weighted mean error 1.00 vs 1.97. LOO refitting both slope and window gives 1.14. Judge 2024 still reads 0 vs −4. |
+| Outfield arm `(±N)` | Current-season assists relative to each position's regulars | 3/23 exact and 13/23 within one. On 294 additional 2025 guide ratings, 65 exact and 166 within one. Pooling three seasons raised mean absolute error from 1.371 to 1.457 on 116 held-out outfielders. Judge 2024 still reads 0 vs −4. |
 | Catcher arm `c-N(±N)` | Caught-stealing % vs league (assists when steals weren't recorded) | 1/2 exact, 2/2 within 1; held out: Ramos 2010 prints −1, ours +1 |
-| Catcher `T-1-N` | 7 + 2 × arm. The app flags this as a rough estimate | 1/2 exact in the original sample. Ramos 2010 prints T-1-12 with arm −1, contradicting this rule. |
-| Passed balls `pb-N` | Passed balls per season ÷ 4 | 2/2 exact |
-| Bunting A-D | Sacrifice hits vs league expectation (+3 pseudo-bunts) | 12/12 exact (LOO 9/12, 12/12 within 1); held out 11/19, 18/19 within 1 |
+| Catcher `T-1-N` | 135 × verified throwing errors per steal attempt. The app flags the arm fallback when records are incomplete or there are fewer than 15 attempts | 11/33 exact on withheld 2025 catchers, up from 3/33. Ramos 2010 has only 11 attempts and remains a miss. |
+| Passed balls `pb-N` | One point per 3.5 passed balls after an allowance of four per season | 2/2 original cards. On withheld 2025 catchers, 27/33 exact, up from 8/33, all within one. |
+| Bunting A-D | Sacrifices vs league expectation, with verified bunt singles in low-sacrifice environments | 12/12 in the original sample and 11/19 on later cards. The 2025 guide check improved from 165 to 174 exact out of 192 withheld batters. |
 | Hit & run A-D | Strikeout rate vs league (contact) | 12/12 exact (LOO 11/12, 12/12 within 1); held out 14/19, 19/19 within 1; A cut unfitted |
 | Pitcher `wp-N` | Wild pitches per 216 IP | 6/7 exact, 7/7 within 1; held out 4/4 |
 | Pitcher `bk-N` | Balks per 300 IP | 6/7 exact, 7/7 within 1; held out 4/4 |
 | Pitcher `hold ±N` | Steal success and frequency with runners aboard relative to the season, stabilized with one prior attempt. Falls back to LHP −3 / RHP 0 | 6/11 exact, 8 within one. Mean absolute error 0.91, LOO 1.18 vs 2.27 for handedness alone. Choate 2014 still reads +1 vs +5. |
 | Pitcher bunting | Own sacrifice bunts vs pitchers' league rate. No plate appearances gives C | 7/7 exact, then 3/4 |
 | `starter(N)` | Typical outing for a primary starter from median outs per start, shrunk toward a four-start prior. Season IP estimates for secondary starters or missing data | 7/7 exact including Drysdale 1965 (8) and Cuellar 1971 (9) |
-| `relief(N)` | Upper quartile of relief outing length, mean as fallback. Dual-role pitchers get ⌈starter/2⌉ | 9/9 exact. Both sides agree on roles with all 32 dated official pitcher sides. Secondary roles require two starts or three relief outings. |
+| `relief(N)` | Upper quartile of relief outing length, mean as fallback. Dual-role pitchers get ⌈starter/2⌉ | 9/9 exact. Both sides agree on roles with all 32 dated official pitcher sides. Both roles require two starts and at least 5% of appearances in relief. |
 | `relief(N)/X` suffix | N without saves, otherwise nearest integer to 1.7 ln SV capped at 6 | 8/8 exact. Only Mendoza (6 saves, /3) and Gossage (30, /6) constrain the scale. |
 
 Range (1-5), stealing and running come from `fielding.py` and
-`ratings.py` (see *Known limitations* for their agreement on every real
-card; on these advanced sides range is 19/34 exact, 32/34 within 1). The stealing detail (`*2-6,9/- (15-12)`) is parsed
-(`parse_stealing_detail`) but not generated: the corpus doesn't pin down
-its meaning.
+`ratings.py`. See *Known limitations* for comparisons. When SB and CS
+were recorded, the app estimates the advanced stealing detail. Of 25
+supplied lines, 18 matched exactly and 20 matched the roll probabilities,
+star and numbers. The [details](docs/CARD_DETAILS.md) are estimates of
+printed notation. The rules for several symbols remain uncertain.
 
 ## Repository layout
 
@@ -565,6 +605,10 @@ stratogen/
   service.py            The one card pipeline (web, CLI, team sets): both
                         sides, warnings, honesty tables, team sets, files
   examples.py           Curated sample selections
+  details.py            Estimated stealing detail and grid symbols
+  event_data.py         Shared offline event table reader
+  bunt_hits.py          Bunt singles on matched batting records
+  catching.py           Verified catcher throwing errors
   splits.py             Verified matchup counts, rounding and rate balancing
   pitcher_usage.py      Verified pitching workloads and baserunning data
   model.py              Card data model, chance accounting, validation
@@ -577,6 +621,8 @@ stratogen/
   generate.py           Chance targets, clamping/redistribution, card layout
                         (basic cards and advanced platoon grids)
   benchmark.py          Scoring vs the real-card fixtures (both sides)
+  strategy.py           Optional fielding and managerial choices
+  matchup.py            Team batting comparison with sampling error
   game.py               Game engine: innings, baserunners, league running game
   ratings.py            Stealing/running ratings (fitted to real cards)
   fielding.py           Fielding ratings 1-5 (calibrated to real cards)
@@ -586,13 +632,17 @@ stratogen/
 data/
   lahman/               Bundled Lahman database (gzipped CSVs)
   retrosheet/           Verified split and pitching extracts, build instructions
+  evidence/             Secondary ratings checks, separate from generation
   real_cards/           Transcribed real cards = ground truth fixtures
     *.txt               14 cards in the plain-text format
     transcriptions/     73 more in JSON: 108 sides (basic + advanced, symbols)
 tests/                  pytest suite (parser, data, benchmark, platoon, app,
                         CLI, service)
 tools/
-  retrosheet.py         Rebuild the two offline extracts from local events
+  retrosheet.py         Rebuild split, pitcher and catcher tables
+  bunt_hits.py          Rebuild the separate bunt-hit table
+  check_ratings.py      Compare with the 2025 guide sample
+  check_archival.py     Compare with the historical league sample
   split_sweep.py        Compare reconstructed matchups with the league model
   validate_card.py      Check new real-card transcriptions (structure, record, bars)
   claim_card.py         Claim a card before transcribing (parallel hunters)
