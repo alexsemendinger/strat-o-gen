@@ -1,0 +1,840 @@
+{
+  "cardId": "batter_wilson-hack_1930",
+  "sourceUrl": "https://www.strat-o-matic.com/media-archive/strat-o-matic-brochures/",
+  "sourceImage": "https://strat-digital-museum.s3.amazonaws.com/Brochures/Baseball+Guide.pdf (pages 2-3)",
+  "cardType": "batter",
+  "side": "6col",
+  "official": true,
+  "player": {
+    "name": "Hack Wilson",
+    "bats": "R",
+    "throws": null,
+    "team": null,
+    "year": 1930,
+    "cardNumber": null,
+    "specialDesignation": null
+  },
+  "ratings": {
+    "fielding": [
+      {
+        "pos": "cf",
+        "rating": 3,
+        "error": "e16",
+        "arm": "0"
+      }
+    ],
+    "stealing": "D",
+    "bunting": "D",
+    "hitAndRun": "D",
+    "running": "1-14",
+    "power": {
+      "vsL": "N",
+      "vsR": "N"
+    },
+    "notes": "Header reads: 'R | HACK WILSON   cf-3(0) e16   stealing- D   bunting- D   hit & run- D   running 1-14'. The leading 'R' = bats right. Banners: '24% AGAINST LEFT-HAND PITCHER   Power- N' and '76% AGAINST RIGHT-HAND PITCHER   Power- N'. The card straddles the brochure's centre fold: a strip of the header between 'stealing- D' and 'bunting- D' falls in the binding, so any stealing detail printed there is not visible (none is recorded). The advanced side prints no year or team; it is shown as the advanced side of the same 1930 Chicago card as the basic side (same cardId)."
+  },
+  "grids": [
+    {
+      "vs": "LHP",
+      "percent": 24,
+      "power": "N",
+      "columns": [
+        {
+          "col": 1,
+          "cells": [
+            {
+              "roll": 2,
+              "raw": "foulout (c) plus injury",
+              "outcomes": [
+                {
+                  "range": null,
+                  "result": "foulout (c) plus injury"
+                }
+              ]
+            },
+            {
+              "roll": 3,
+              "raw": "fly (rf) B?",
+              "markers": [
+                "questionMark"
+              ],
+              "outcomes": [
+                {
+                  "range": null,
+                  "result": "fly (rf) B?"
+                }
+              ]
+            },
+            {
+              "roll": 4,
+              "raw": "fly (lf) B?",
+              "markers": [
+                "questionMark"
+              ],
+              "outcomes": [
+                {
+                  "range": null,
+                  "result": "fly (lf) B?"
+                }
+              ]
+            },
+            {
+              "roll": 5,
+              "raw": "WALK",
+              "outcomes": [
+                {
+                  "range": null,
+                  "result": "WALK"
+                }
+              ]
+            },
+            {
+              "roll": 6,
+              "raw": "WALK",
+              "outcomes": [
+                {
+                  "range": null,
+                  "result": "WALK"
+                }
+              ]
+            },
+            {
+              "roll": 7,
+              "raw": "strikeout",
+              "outcomes": [
+                {
+                  "range": null,
+                  "result": "strikeout"
+                }
+              ]
+            },
+            {
+              "roll": 8,
+              "raw": "strikeout",
+              "outcomes": [
+                {
+                  "range": null,
+                  "result": "strikeout"
+                }
+              ]
+            },
+            {
+              "roll": 9,
+              "raw": "WALK",
+              "outcomes": [
+                {
+                  "range": null,
+                  "result": "WALK"
+                }
+              ]
+            },
+            {
+              "roll": 10,
+              "raw": "fly (cf) B?",
+              "markers": [
+                "questionMark"
+              ],
+              "outcomes": [
+                {
+                  "range": null,
+                  "result": "fly (cf) B?"
+                }
+              ]
+            },
+            {
+              "roll": 11,
+              "raw": "gb (ss) A+",
+              "outcomes": [
+                {
+                  "range": null,
+                  "result": "gb (ss) A+"
+                }
+              ]
+            },
+            {
+              "roll": 12,
+              "raw": "fly (lf) B?",
+              "markers": [
+                "questionMark"
+              ],
+              "outcomes": [
+                {
+                  "range": null,
+                  "result": "fly (lf) B?"
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "col": 2,
+          "cells": [
+            {
+              "roll": 2,
+              "raw": "fly (lf) A",
+              "outcomes": [
+                {
+                  "range": null,
+                  "result": "fly (lf) A"
+                }
+              ]
+            },
+            {
+              "roll": 3,
+              "raw": "gb (ss) A",
+              "outcomes": [
+                {
+                  "range": null,
+                  "result": "gb (ss) A"
+                }
+              ]
+            },
+            {
+              "roll": 4,
+              "raw": "fly (cf) B?",
+              "markers": [
+                "questionMark"
+              ],
+              "outcomes": [
+                {
+                  "range": null,
+                  "result": "fly (cf) B?"
+                }
+              ]
+            },
+            {
+              "roll": 5,
+              "raw": "HOMERUN",
+              "outcomes": [
+                {
+                  "range": null,
+                  "result": "HOMERUN"
+                }
+              ]
+            },
+            {
+              "roll": 6,
+              "raw": "HOMERUN",
+              "outcomes": [
+                {
+                  "range": null,
+                  "result": "HOMERUN"
+                }
+              ]
+            },
+            {
+              "roll": 7,
+              "raw": "HR 1-15 / DO 16-20",
+              "outcomes": [
+                {
+                  "range": [
+                    1,
+                    15
+                  ],
+                  "result": "HR"
+                },
+                {
+                  "range": [
+                    16,
+                    20
+                  ],
+                  "result": "DO"
+                }
+              ]
+            },
+            {
+              "roll": 8,
+              "raw": "DOUBLE(rf)",
+              "outcomes": [
+                {
+                  "range": null,
+                  "result": "DOUBLE(rf)"
+                }
+              ]
+            },
+            {
+              "roll": 9,
+              "raw": "DO** 1-6 / SI** 7-20",
+              "outcomes": [
+                {
+                  "range": [
+                    1,
+                    6
+                  ],
+                  "result": "DO**"
+                },
+                {
+                  "range": [
+                    7,
+                    20
+                  ],
+                  "result": "SI**"
+                }
+              ]
+            },
+            {
+              "roll": 10,
+              "raw": "SINGLE (cf)",
+              "outcomes": [
+                {
+                  "range": null,
+                  "result": "SINGLE (cf)"
+                }
+              ]
+            },
+            {
+              "roll": 11,
+              "raw": "gb (ss) A",
+              "outcomes": [
+                {
+                  "range": null,
+                  "result": "gb (ss) A"
+                }
+              ]
+            },
+            {
+              "roll": 12,
+              "raw": "gb (ss) A+",
+              "outcomes": [
+                {
+                  "range": null,
+                  "result": "gb (ss) A+"
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "col": 3,
+          "cells": [
+            {
+              "roll": 2,
+              "raw": "gb (ss) A",
+              "outcomes": [
+                {
+                  "range": null,
+                  "result": "gb (ss) A"
+                }
+              ]
+            },
+            {
+              "roll": 3,
+              "raw": "gb (ss) A",
+              "outcomes": [
+                {
+                  "range": null,
+                  "result": "gb (ss) A"
+                }
+              ]
+            },
+            {
+              "roll": 4,
+              "raw": "gb (ss) A+",
+              "outcomes": [
+                {
+                  "range": null,
+                  "result": "gb (ss) A+"
+                }
+              ]
+            },
+            {
+              "roll": 5,
+              "raw": "SINGLE**",
+              "outcomes": [
+                {
+                  "range": null,
+                  "result": "SINGLE**"
+                }
+              ]
+            },
+            {
+              "roll": 6,
+              "raw": "HOMERUN",
+              "outcomes": [
+                {
+                  "range": null,
+                  "result": "HOMERUN"
+                }
+              ]
+            },
+            {
+              "roll": 7,
+              "raw": "SI* 1-6 / lo(ss) 7-20",
+              "outcomes": [
+                {
+                  "range": [
+                    1,
+                    6
+                  ],
+                  "result": "SI*"
+                },
+                {
+                  "range": [
+                    7,
+                    20
+                  ],
+                  "result": "lo(ss)"
+                }
+              ]
+            },
+            {
+              "roll": 8,
+              "raw": "SINGLE (lf)",
+              "outcomes": [
+                {
+                  "range": null,
+                  "result": "SINGLE (lf)"
+                }
+              ]
+            },
+            {
+              "roll": 9,
+              "raw": "WALK",
+              "outcomes": [
+                {
+                  "range": null,
+                  "result": "WALK"
+                }
+              ]
+            },
+            {
+              "roll": 10,
+              "raw": "fly (lf) B?",
+              "markers": [
+                "questionMark"
+              ],
+              "outcomes": [
+                {
+                  "range": null,
+                  "result": "fly (lf) B?"
+                }
+              ]
+            },
+            {
+              "roll": 11,
+              "raw": "strikeout",
+              "outcomes": [
+                {
+                  "range": null,
+                  "result": "strikeout"
+                }
+              ]
+            },
+            {
+              "roll": 12,
+              "raw": "lo(3b) max",
+              "outcomes": [
+                {
+                  "range": null,
+                  "result": "lo(3b) max"
+                }
+              ]
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "vs": "RHP",
+      "percent": 76,
+      "power": "N",
+      "columns": [
+        {
+          "col": 1,
+          "cells": [
+            {
+              "roll": 2,
+              "raw": "foulout (c) plus injury",
+              "outcomes": [
+                {
+                  "range": null,
+                  "result": "foulout (c) plus injury"
+                }
+              ]
+            },
+            {
+              "roll": 3,
+              "raw": "fly (rf) B?",
+              "markers": [
+                "questionMark"
+              ],
+              "outcomes": [
+                {
+                  "range": null,
+                  "result": "fly (rf) B?"
+                }
+              ]
+            },
+            {
+              "roll": 4,
+              "raw": "strikeout",
+              "outcomes": [
+                {
+                  "range": null,
+                  "result": "strikeout"
+                }
+              ]
+            },
+            {
+              "roll": 5,
+              "raw": "WALK",
+              "outcomes": [
+                {
+                  "range": null,
+                  "result": "WALK"
+                }
+              ]
+            },
+            {
+              "roll": 6,
+              "raw": "WALK",
+              "outcomes": [
+                {
+                  "range": null,
+                  "result": "WALK"
+                }
+              ]
+            },
+            {
+              "roll": 7,
+              "raw": "strikeout",
+              "outcomes": [
+                {
+                  "range": null,
+                  "result": "strikeout"
+                }
+              ]
+            },
+            {
+              "roll": 8,
+              "raw": "WALK",
+              "outcomes": [
+                {
+                  "range": null,
+                  "result": "WALK"
+                }
+              ]
+            },
+            {
+              "roll": 9,
+              "raw": "strikeout",
+              "outcomes": [
+                {
+                  "range": null,
+                  "result": "strikeout"
+                }
+              ]
+            },
+            {
+              "roll": 10,
+              "raw": "strikeout",
+              "outcomes": [
+                {
+                  "range": null,
+                  "result": "strikeout"
+                }
+              ]
+            },
+            {
+              "roll": 11,
+              "raw": "gb (ss) A+",
+              "outcomes": [
+                {
+                  "range": null,
+                  "result": "gb (ss) A+"
+                }
+              ]
+            },
+            {
+              "roll": 12,
+              "raw": "fly (lf) A",
+              "outcomes": [
+                {
+                  "range": null,
+                  "result": "fly (lf) A"
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "col": 2,
+          "cells": [
+            {
+              "roll": 2,
+              "raw": "gb (ss) A",
+              "outcomes": [
+                {
+                  "range": null,
+                  "result": "gb (ss) A"
+                }
+              ]
+            },
+            {
+              "roll": 3,
+              "raw": "gb (ss) A+",
+              "outcomes": [
+                {
+                  "range": null,
+                  "result": "gb (ss) A+"
+                }
+              ]
+            },
+            {
+              "roll": 4,
+              "raw": "fly (cf) B?",
+              "markers": [
+                "questionMark"
+              ],
+              "outcomes": [
+                {
+                  "range": null,
+                  "result": "fly (cf) B?"
+                }
+              ]
+            },
+            {
+              "roll": 5,
+              "raw": "HOMERUN",
+              "outcomes": [
+                {
+                  "range": null,
+                  "result": "HOMERUN"
+                }
+              ]
+            },
+            {
+              "roll": 6,
+              "raw": "HOMERUN",
+              "outcomes": [
+                {
+                  "range": null,
+                  "result": "HOMERUN"
+                }
+              ]
+            },
+            {
+              "roll": 7,
+              "raw": "HR 1-4 / fly(lf)B 5-20",
+              "outcomes": [
+                {
+                  "range": [
+                    1,
+                    4
+                  ],
+                  "result": "HR"
+                },
+                {
+                  "range": [
+                    5,
+                    20
+                  ],
+                  "result": "fly(lf)B"
+                }
+              ]
+            },
+            {
+              "roll": 8,
+              "raw": "TR 1-2 / DO 3-20",
+              "outcomes": [
+                {
+                  "range": [
+                    1,
+                    2
+                  ],
+                  "result": "TR"
+                },
+                {
+                  "range": [
+                    3,
+                    20
+                  ],
+                  "result": "DO"
+                }
+              ]
+            },
+            {
+              "roll": 9,
+              "raw": "SINGLE (rf)",
+              "outcomes": [
+                {
+                  "range": null,
+                  "result": "SINGLE (rf)"
+                }
+              ]
+            },
+            {
+              "roll": 10,
+              "raw": "SINGLE (cf)",
+              "outcomes": [
+                {
+                  "range": null,
+                  "result": "SINGLE (cf)"
+                }
+              ]
+            },
+            {
+              "roll": 11,
+              "raw": "gb (ss) A+",
+              "outcomes": [
+                {
+                  "range": null,
+                  "result": "gb (ss) A+"
+                }
+              ]
+            },
+            {
+              "roll": 12,
+              "raw": "gb (ss) A",
+              "outcomes": [
+                {
+                  "range": null,
+                  "result": "gb (ss) A"
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "col": 3,
+          "cells": [
+            {
+              "roll": 2,
+              "raw": "gb (ss) A",
+              "outcomes": [
+                {
+                  "range": null,
+                  "result": "gb (ss) A"
+                }
+              ]
+            },
+            {
+              "roll": 3,
+              "raw": "gb (ss) A",
+              "outcomes": [
+                {
+                  "range": null,
+                  "result": "gb (ss) A"
+                }
+              ]
+            },
+            {
+              "roll": 4,
+              "raw": "fly (cf) B?",
+              "markers": [
+                "questionMark"
+              ],
+              "outcomes": [
+                {
+                  "range": null,
+                  "result": "fly (cf) B?"
+                }
+              ]
+            },
+            {
+              "roll": 5,
+              "raw": "SI* 1-11 / lo(ss) 12-20",
+              "outcomes": [
+                {
+                  "range": [
+                    1,
+                    11
+                  ],
+                  "result": "SI*"
+                },
+                {
+                  "range": [
+                    12,
+                    20
+                  ],
+                  "result": "lo(ss)"
+                }
+              ]
+            },
+            {
+              "roll": 6,
+              "raw": "HOMERUN",
+              "outcomes": [
+                {
+                  "range": null,
+                  "result": "HOMERUN"
+                }
+              ]
+            },
+            {
+              "roll": 7,
+              "raw": "WALK",
+              "outcomes": [
+                {
+                  "range": null,
+                  "result": "WALK"
+                }
+              ]
+            },
+            {
+              "roll": 8,
+              "raw": "SINGLE (cf)",
+              "outcomes": [
+                {
+                  "range": null,
+                  "result": "SINGLE (cf)"
+                }
+              ]
+            },
+            {
+              "roll": 9,
+              "raw": "WALK",
+              "outcomes": [
+                {
+                  "range": null,
+                  "result": "WALK"
+                }
+              ]
+            },
+            {
+              "roll": 10,
+              "raw": "strikeout",
+              "outcomes": [
+                {
+                  "range": null,
+                  "result": "strikeout"
+                }
+              ]
+            },
+            {
+              "roll": 11,
+              "raw": "fly (lf) B?",
+              "markers": [
+                "questionMark"
+              ],
+              "outcomes": [
+                {
+                  "range": null,
+                  "result": "fly (lf) B?"
+                }
+              ]
+            },
+            {
+              "roll": 12,
+              "raw": "lo(3b) max",
+              "outcomes": [
+                {
+                  "range": null,
+                  "result": "lo(3b) max"
+                }
+              ]
+            }
+          ]
+        }
+      ]
+    }
+  ],
+  "statRecord": null,
+  "transcription": {
+    "confidence": "high",
+    "uncertainCells": [
+      "RHP.col3.roll3"
+    ],
+    "notes": "Official Strat-O-Matic product literature: the 'Baseball Guide' brochure in Strat-O-Matic's Digital Museum (linked from the 'Strat-O-Matic Brochures' page of its media archive, sourceUrl; the PDF is sourceImage). The brochure describes the 1992 card set and the 'new options' added 'beginning with our 1985 set'; its centre spread (PDF pages 2-3, 300-dpi greyscale scan) prints 'SAMPLE PLAYER CARDS ACTUAL SIZE (2 3/4\" x 5\")' of Hack Wilson, Gabby Hartnett and Lefty Grove (1930) and Dizzy Dean (1934), captioned 'BASIC GAME PLAYER CARD' / 'ADVANCED GAME PLAYER CARD' and 'THESE CARDS ARE FOR SAMPLE PURPOSES ONLY AND ARE NOT CONTAINED IN GAME SETS' (i.e. they are from Strat-O-Matic's old-timer season sets, not the 1992 set). They are Strat-O-Matic's own card printing reproduced at actual size, so official is true. Wilson's advanced card is printed across the brochure's centre fold: the left half (header, LHP grid) is at the bottom right of PDF page 2, the right half (RHP grid) at the bottom left of page 3. Both halves are about 450 px wide at 300 dpi and sharp. The LHP grid is complete on page 2 (its column-3 d20 ranges end just inside the page edge). On page 3 the roll numbers of RHP column 1 fall in the binding, but each of its 11 results is complete and they run in order (roll 2 is 'foulout (c)' with 'plus injury' on the next line, then one line per roll down to roll 12), level with the rows of columns 2-3. No marker glyphs print anywhere on the visible card. UNCERTAIN CELL RHP.col3.roll3: damaged print reads 'gb (ss' A' with the closing parenthesis and class letter partly missing; the remaining strokes are an 'A' and no '+' follows, so it is recorded as 'gb (ss) A' (the result, a groundout to short, is certain; only a '+' could hide). Read twice: (1) from 2x crops of both halves side by side, (2) from fresh 3x crops of each grid plus 4-5x crops of RHP col1 and RHP col3; no differences. '?' after a fly-ball class captured as questionMark ('B?'). Kept verbatim: 'DOUBLE(rf)', 'fly(lf)B' and 'lo(ss)'/'lo(3b) max' with no spaces."
+  }
+}

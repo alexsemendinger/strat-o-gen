@@ -1,0 +1,428 @@
+{
+  "cardId": "pitcher_dean-dizzy_1934",
+  "sourceUrl": "https://www.strat-o-matic.com/media-archive/strat-o-matic-brochures/",
+  "sourceImage": "https://strat-digital-museum.s3.amazonaws.com/Brochures/Baseball+Guide.pdf (page 3)",
+  "cardType": "pitcher",
+  "side": "3col",
+  "official": true,
+  "player": {
+    "name": "Dizzy Dean",
+    "throws": null,
+    "bats": null,
+    "team": "St. Louis",
+    "year": 1934,
+    "cardNumber": null,
+    "specialDesignation": null
+  },
+  "ratings": {
+    "role": {
+      "starter": true,
+      "relief": true
+    },
+    "pitcherFielding": null,
+    "battingNumber": null,
+    "notes": "Header reads: 'DIZZY DEAN   4 Pitcher-starter / relief' ('starter' underlined, 'relief' on a second line) and 'PITCHING CARD   ST. LOUIS'. Both roles apply (Mendoza 2001 / Capuano 2014 precedent; the underline marks the primary role). The leading '4' is kept verbatim here only (on these basic cards the number appears to be the batting-card designation, cf. Zamora/Tiant 1975 and Grove 1930 '#3L')."
+  },
+  "grids": [
+    {
+      "vs": "all",
+      "percent": null,
+      "columns": [
+        {
+          "col": 4,
+          "cells": [
+            {
+              "roll": 2,
+              "raw": "foulout (c)",
+              "outcomes": [
+                {
+                  "range": null,
+                  "result": "foulout (c)"
+                }
+              ]
+            },
+            {
+              "roll": 3,
+              "raw": "groundball (p)B",
+              "outcomes": [
+                {
+                  "range": null,
+                  "result": "groundball (p)B"
+                }
+              ]
+            },
+            {
+              "roll": 4,
+              "raw": "HOMERUN 1 / flyball (rf)B 2-20",
+              "outcomes": [
+                {
+                  "range": [
+                    1,
+                    1
+                  ],
+                  "result": "HOMERUN"
+                },
+                {
+                  "range": [
+                    2,
+                    20
+                  ],
+                  "result": "flyball (rf)B"
+                }
+              ]
+            },
+            {
+              "roll": 5,
+              "raw": "DOUBLE** 1-9 / lineout (3b) 10-20",
+              "outcomes": [
+                {
+                  "range": [
+                    1,
+                    9
+                  ],
+                  "result": "DOUBLE**"
+                },
+                {
+                  "range": [
+                    10,
+                    20
+                  ],
+                  "result": "lineout (3b)"
+                }
+              ]
+            },
+            {
+              "roll": 6,
+              "raw": "SINGLE",
+              "outcomes": [
+                {
+                  "range": null,
+                  "result": "SINGLE"
+                }
+              ]
+            },
+            {
+              "roll": 7,
+              "raw": "SINGLE",
+              "outcomes": [
+                {
+                  "range": null,
+                  "result": "SINGLE"
+                }
+              ]
+            },
+            {
+              "roll": 8,
+              "raw": "SINGLE* 1-4 / lineout (2b) 5-20",
+              "outcomes": [
+                {
+                  "range": [
+                    1,
+                    4
+                  ],
+                  "result": "SINGLE*"
+                },
+                {
+                  "range": [
+                    5,
+                    20
+                  ],
+                  "result": "lineout (2b)"
+                }
+              ]
+            },
+            {
+              "roll": 9,
+              "raw": "WALK",
+              "outcomes": [
+                {
+                  "range": null,
+                  "result": "WALK"
+                }
+              ]
+            },
+            {
+              "roll": 10,
+              "raw": "CATCHER'S CARD X",
+              "outcomes": [
+                {
+                  "range": null,
+                  "result": "CATCHER'S CARD X"
+                }
+              ]
+            },
+            {
+              "roll": 11,
+              "raw": "GROUND-BALL(1B)X",
+              "outcomes": [
+                {
+                  "range": null,
+                  "result": "GROUND-BALL(1b)X"
+                }
+              ]
+            },
+            {
+              "roll": 12,
+              "raw": "WALK",
+              "outcomes": [
+                {
+                  "range": null,
+                  "result": "WALK"
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "col": 5,
+          "cells": [
+            {
+              "roll": 2,
+              "raw": "groundball (2b)C",
+              "outcomes": [
+                {
+                  "range": null,
+                  "result": "groundball (2b)C"
+                }
+              ]
+            },
+            {
+              "roll": 3,
+              "raw": "FLYBALL (LF)X",
+              "outcomes": [
+                {
+                  "range": null,
+                  "result": "FLYBALL (lf)X"
+                }
+              ]
+            },
+            {
+              "roll": 4,
+              "raw": "GROUND-BALL(3B)X",
+              "outcomes": [
+                {
+                  "range": null,
+                  "result": "GROUND-BALL(3b)X"
+                }
+              ]
+            },
+            {
+              "roll": 5,
+              "raw": "strikeout",
+              "outcomes": [
+                {
+                  "range": null,
+                  "result": "strikeout"
+                }
+              ]
+            },
+            {
+              "roll": 6,
+              "raw": "strikeout",
+              "outcomes": [
+                {
+                  "range": null,
+                  "result": "strikeout"
+                }
+              ]
+            },
+            {
+              "roll": 7,
+              "raw": "strikeout",
+              "outcomes": [
+                {
+                  "range": null,
+                  "result": "strikeout"
+                }
+              ]
+            },
+            {
+              "roll": 8,
+              "raw": "strikeout",
+              "outcomes": [
+                {
+                  "range": null,
+                  "result": "strikeout"
+                }
+              ]
+            },
+            {
+              "roll": 9,
+              "raw": "strikeout",
+              "outcomes": [
+                {
+                  "range": null,
+                  "result": "strikeout"
+                }
+              ]
+            },
+            {
+              "roll": 10,
+              "raw": "flyball (cf)B",
+              "outcomes": [
+                {
+                  "range": null,
+                  "result": "flyball (cf)B"
+                }
+              ]
+            },
+            {
+              "roll": 11,
+              "raw": "groundball (1b)C",
+              "outcomes": [
+                {
+                  "range": null,
+                  "result": "groundball (1b)C"
+                }
+              ]
+            },
+            {
+              "roll": 12,
+              "raw": "groundball (2b)C",
+              "outcomes": [
+                {
+                  "range": null,
+                  "result": "groundball (2b)C"
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "col": 6,
+          "cells": [
+            {
+              "roll": 2,
+              "raw": "groundball (2b)C",
+              "outcomes": [
+                {
+                  "range": null,
+                  "result": "groundball (2b)C"
+                }
+              ]
+            },
+            {
+              "roll": 3,
+              "raw": "FLYBALL (RF)X",
+              "outcomes": [
+                {
+                  "range": null,
+                  "result": "FLYBALL (rf)X"
+                }
+              ]
+            },
+            {
+              "roll": 4,
+              "raw": "FLYBALL (CF)X",
+              "outcomes": [
+                {
+                  "range": null,
+                  "result": "FLYBALL (cf)X"
+                }
+              ]
+            },
+            {
+              "roll": 5,
+              "raw": "flyball (1f)B",
+              "outcomes": [
+                {
+                  "range": null,
+                  "result": "flyball (lf)B"
+                }
+              ]
+            },
+            {
+              "roll": 6,
+              "raw": "flyball (cf)B",
+              "outcomes": [
+                {
+                  "range": null,
+                  "result": "flyball (cf)B"
+                }
+              ]
+            },
+            {
+              "roll": 7,
+              "raw": "GROUND-BALL(2B)X",
+              "outcomes": [
+                {
+                  "range": null,
+                  "result": "GROUND-BALL(2b)X"
+                }
+              ]
+            },
+            {
+              "roll": 8,
+              "raw": "flyball(rf)C",
+              "outcomes": [
+                {
+                  "range": null,
+                  "result": "flyball(rf)C"
+                }
+              ]
+            },
+            {
+              "roll": 9,
+              "raw": "GROUND-BALL(SS)X",
+              "outcomes": [
+                {
+                  "range": null,
+                  "result": "GROUND-BALL(ss)X"
+                }
+              ]
+            },
+            {
+              "roll": 10,
+              "raw": "GROUND-BALL(SS)X",
+              "outcomes": [
+                {
+                  "range": null,
+                  "result": "GROUND-BALL(ss)X"
+                }
+              ]
+            },
+            {
+              "roll": 11,
+              "raw": "GROUND-BALL(P)X",
+              "outcomes": [
+                {
+                  "range": null,
+                  "result": "GROUND-BALL(p)X"
+                }
+              ]
+            },
+            {
+              "roll": 12,
+              "raw": "groundball (2b)C",
+              "outcomes": [
+                {
+                  "range": null,
+                  "result": "groundball (2b)C"
+                }
+              ]
+            }
+          ]
+        }
+      ]
+    }
+  ],
+  "statRecord": {
+    "kind": "PITCHING RECORD",
+    "season": 1934,
+    "stats": {
+      "WON": 30,
+      "LOST": 7,
+      "E.R.A.": "2.65",
+      "INNINGS PITCHED": 312,
+      "HITS ALLOWED": 288,
+      "WALKS ALLOWED": 75,
+      "STRIKEOUTS": 195,
+      "HOMERUNS ALLOWED": null
+    }
+  },
+  "transcription": {
+    "confidence": "high",
+    "uncertainCells": [],
+    "notes": "Official Strat-O-Matic product literature: the 'Baseball Guide' brochure in Strat-O-Matic's Digital Museum (linked from the 'Strat-O-Matic Brochures' page of its media archive, sourceUrl; the PDF is sourceImage). The brochure describes the 1992 card set and the 'new options' added 'beginning with our 1985 set'; its centre spread (PDF pages 2-3, 300-dpi greyscale scan) prints 'SAMPLE PLAYER CARDS ACTUAL SIZE (2 3/4\" x 5\")' of Hack Wilson, Gabby Hartnett and Lefty Grove (1930) and Dizzy Dean (1934), captioned 'BASIC GAME PLAYER CARD' / 'ADVANCED GAME PLAYER CARD' and 'THESE CARDS ARE FOR SAMPLE PURPOSES ONLY AND ARE NOT CONTAINED IN GAME SETS' (i.e. they are from Strat-O-Matic's old-timer season sets, not the 1992 set). They are Strat-O-Matic's own card printing reproduced at actual size, so official is true. Dean's basic card is at the left of PDF page 3, tilted about 6 degrees on a halftone grey background (about 520x940 px); this card uses an older typewriter-style face than the 1930 cards. The scan clips the card's left border and the first letter of 'ALLOWED' in the stat box, but every roll number and cell is inside the image. Deskewed, then read twice: (1) from a full-size view of the whole card, (2) from 3x crops of the header, each column and the stat box; no differences. Printed quirks kept verbatim in raw: capitalised positions in the X results ('FLYBALL (LF)X', 'GROUND-BALL(3B)X', '(SS)', '(P)'), no space before class letters ('groundball (p)B'), 'flyball(rf)C' with no space, and col6 roll5 'flyball (1f)B' (a digit 1 for the letter l, a print slip for (lf)); outcomes use lowercase positions and (lf). 1934 PITCHING RECORD box: WON 30, LOST 7, E.R.A. 2.65, INNINGS PITCHED 312, HITS ALLOWED 288, WALKS ALLOWED 75, STRIKEOUTS 195, HOMERUNS ALLOWED printed as a dash (recorded as null)."
+  }
+}

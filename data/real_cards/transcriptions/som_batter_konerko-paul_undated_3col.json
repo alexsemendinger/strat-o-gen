@@ -1,0 +1,435 @@
+{
+  "cardId": "batter_konerko-paul_undated",
+  "sourceUrl": "https://www.strat-o-matic.com/announcements/baseball-heroes-4-card-correction/",
+  "sourceImage": "https://strat-patch-downloads.s3.us-east-1.amazonaws.com/Konerko.pdf",
+  "cardType": "batter",
+  "side": "3col",
+  "official": true,
+  "player": {
+    "name": "Paul Konerko",
+    "bats": null,
+    "throws": null,
+    "team": null,
+    "year": null,
+    "cardNumber": null,
+    "specialDesignation": "SOM Baseball Hero 4"
+  },
+  "ratings": {
+    "fielding": [
+      {
+        "pos": "1st base",
+        "rating": 3,
+        "error": null
+      }
+    ],
+    "stealing": "E",
+    "running": "1-8",
+    "notes": "Header reads: 'PAUL KONERKO   1st base-3   stealing-E   running 1-8' and 'SOM Baseball Hero 4' (in the team-name position)."
+  },
+  "grids": [
+    {
+      "vs": "all",
+      "percent": null,
+      "columns": [
+        {
+          "col": 1,
+          "cells": [
+            {
+              "roll": 2,
+              "raw": "flyball (lf)A",
+              "outcomes": [
+                {
+                  "range": null,
+                  "result": "flyball (lf)A"
+                }
+              ]
+            },
+            {
+              "roll": 3,
+              "raw": "popout (ss)",
+              "outcomes": [
+                {
+                  "range": null,
+                  "result": "popout (ss)"
+                }
+              ]
+            },
+            {
+              "roll": 4,
+              "raw": "groundball (3b)A",
+              "outcomes": [
+                {
+                  "range": null,
+                  "result": "groundball (3b)A"
+                }
+              ]
+            },
+            {
+              "roll": 5,
+              "raw": "strikeout",
+              "outcomes": [
+                {
+                  "range": null,
+                  "result": "strikeout"
+                }
+              ]
+            },
+            {
+              "roll": 6,
+              "raw": "groundball (3b)A",
+              "outcomes": [
+                {
+                  "range": null,
+                  "result": "groundball (3b)A"
+                }
+              ]
+            },
+            {
+              "roll": 7,
+              "raw": "WALK",
+              "outcomes": [
+                {
+                  "range": null,
+                  "result": "WALK"
+                }
+              ]
+            },
+            {
+              "roll": 8,
+              "raw": "strikeout",
+              "outcomes": [
+                {
+                  "range": null,
+                  "result": "strikeout"
+                }
+              ]
+            },
+            {
+              "roll": 9,
+              "raw": "flyball (cf)B",
+              "outcomes": [
+                {
+                  "range": null,
+                  "result": "flyball (cf)B"
+                }
+              ]
+            },
+            {
+              "roll": 10,
+              "raw": "groundball (ss)A",
+              "outcomes": [
+                {
+                  "range": null,
+                  "result": "groundball (ss)A"
+                }
+              ]
+            },
+            {
+              "roll": 11,
+              "raw": "popout (2b)",
+              "outcomes": [
+                {
+                  "range": null,
+                  "result": "popout (2b)"
+                }
+              ]
+            },
+            {
+              "roll": 12,
+              "raw": "groundball (3b)B plus injury",
+              "outcomes": [
+                {
+                  "range": null,
+                  "result": "groundball (3b)B plus injury"
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "col": 2,
+          "cells": [
+            {
+              "roll": 2,
+              "raw": "groundball (ss)B",
+              "outcomes": [
+                {
+                  "range": null,
+                  "result": "groundball (ss)B"
+                }
+              ]
+            },
+            {
+              "roll": 3,
+              "raw": "groundball (2b)A",
+              "outcomes": [
+                {
+                  "range": null,
+                  "result": "groundball (2b)A"
+                }
+              ]
+            },
+            {
+              "roll": 4,
+              "raw": "strikeout",
+              "outcomes": [
+                {
+                  "range": null,
+                  "result": "strikeout"
+                }
+              ]
+            },
+            {
+              "roll": 5,
+              "raw": "SINGLE",
+              "outcomes": [
+                {
+                  "range": null,
+                  "result": "SINGLE"
+                }
+              ]
+            },
+            {
+              "roll": 6,
+              "raw": "DOUBLE** 1-3 / SINGLE** 4-20",
+              "outcomes": [
+                {
+                  "range": [
+                    1,
+                    3
+                  ],
+                  "result": "DOUBLE**"
+                },
+                {
+                  "range": [
+                    4,
+                    20
+                  ],
+                  "result": "SINGLE**"
+                }
+              ]
+            },
+            {
+              "roll": 7,
+              "raw": "flyball (lf)B",
+              "outcomes": [
+                {
+                  "range": null,
+                  "result": "flyball (lf)B"
+                }
+              ]
+            },
+            {
+              "roll": 8,
+              "raw": "HOMERUN",
+              "outcomes": [
+                {
+                  "range": null,
+                  "result": "HOMERUN"
+                }
+              ]
+            },
+            {
+              "roll": 9,
+              "raw": "HOMERUN",
+              "outcomes": [
+                {
+                  "range": null,
+                  "result": "HOMERUN"
+                }
+              ]
+            },
+            {
+              "roll": 10,
+              "raw": "HOMERUN 1 / DOUBLE 2-20",
+              "outcomes": [
+                {
+                  "range": [
+                    1,
+                    1
+                  ],
+                  "result": "HOMERUN"
+                },
+                {
+                  "range": [
+                    2,
+                    20
+                  ],
+                  "result": "DOUBLE"
+                }
+              ]
+            },
+            {
+              "roll": 11,
+              "raw": "SINGLE",
+              "outcomes": [
+                {
+                  "range": null,
+                  "result": "SINGLE"
+                }
+              ]
+            },
+            {
+              "roll": 12,
+              "raw": "WALK",
+              "outcomes": [
+                {
+                  "range": null,
+                  "result": "WALK"
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "col": 3,
+          "cells": [
+            {
+              "roll": 2,
+              "raw": "lineout (ss) into as many outs as possible",
+              "outcomes": [
+                {
+                  "range": null,
+                  "result": "lineout (ss) into as many outs as possible"
+                }
+              ]
+            },
+            {
+              "roll": 3,
+              "raw": "groundball (ss)A",
+              "outcomes": [
+                {
+                  "range": null,
+                  "result": "groundball (ss)A"
+                }
+              ]
+            },
+            {
+              "roll": 4,
+              "raw": "groundball (p)A",
+              "outcomes": [
+                {
+                  "range": null,
+                  "result": "groundball (p)A"
+                }
+              ]
+            },
+            {
+              "roll": 5,
+              "raw": "SINGLE* 1-9 / lineout (3b) 10-20",
+              "outcomes": [
+                {
+                  "range": [
+                    1,
+                    9
+                  ],
+                  "result": "SINGLE*"
+                },
+                {
+                  "range": [
+                    10,
+                    20
+                  ],
+                  "result": "lineout (3b)"
+                }
+              ]
+            },
+            {
+              "roll": 6,
+              "raw": "WALK",
+              "outcomes": [
+                {
+                  "range": null,
+                  "result": "WALK"
+                }
+              ]
+            },
+            {
+              "roll": 7,
+              "raw": "groundball (ss)A++",
+              "outcomes": [
+                {
+                  "range": null,
+                  "result": "groundball (ss)A++"
+                }
+              ]
+            },
+            {
+              "roll": 8,
+              "raw": "SINGLE",
+              "outcomes": [
+                {
+                  "range": null,
+                  "result": "SINGLE"
+                }
+              ]
+            },
+            {
+              "roll": 9,
+              "raw": "strikeout",
+              "outcomes": [
+                {
+                  "range": null,
+                  "result": "strikeout"
+                }
+              ]
+            },
+            {
+              "roll": 10,
+              "raw": "groundball (3b)A",
+              "outcomes": [
+                {
+                  "range": null,
+                  "result": "groundball (3b)A"
+                }
+              ]
+            },
+            {
+              "roll": 11,
+              "raw": "groundball (ss)B",
+              "outcomes": [
+                {
+                  "range": null,
+                  "result": "groundball (ss)B"
+                }
+              ]
+            },
+            {
+              "roll": 12,
+              "raw": "flyball (rf)B",
+              "outcomes": [
+                {
+                  "range": null,
+                  "result": "flyball (rf)B"
+                }
+              ]
+            }
+          ]
+        }
+      ]
+    }
+  ],
+  "statRecord": {
+    "kind": "BATTING RECORD",
+    "season": null,
+    "stats": {
+      "AVG": ".295",
+      "AB": 559,
+      "2B": 27,
+      "3B": 0,
+      "HR": 35,
+      "RBI": 103,
+      "BB": 67,
+      "SO": 99,
+      "SB": 1,
+      "CS": 0,
+      "SLG%": ".530",
+      "ONBASE%": ".372"
+    }
+  },
+  "transcription": {
+    "confidence": "high",
+    "uncertainCells": [],
+    "notes": "Official Strat-O-Matic correction: its 'Baseball Heroes 4 Card Correction' announcement (sourceUrl) says 'Paul Konerko is missing gbAs on both the basic and advanced sides of his card. A corrected card can be found here.' and links a one-page PDF (sourceImage, a 1695x2173 image at 200 dpi) showing both sides of the corrected card side by side, the advanced side rotated 90 degrees. It is a clean typeset image, not a photo. SOM BASEBALL HERO card: the basic side prints 'SOM Baseball Hero 4' where a team name would be and an undated BATTING RECORD (.295, 559 AB, 27 2B, 0 3B, 35 HR, 103 RBI, 67 BB, 99 SO, 1 SB, 0 CS, .530 SLG, .372 OBP) that matches none of Konerko's seasons (nearest: 2006 .313/35 HR/113 RBI/60 BB/104 SO in 566 AB), so it is a composite like the Hall of Fame cards: no year, not scoreable against a Lahman season. Filed as 'undated' (the claim-key vocabulary has no 'hero' year); specialDesignation records the set. Basic side about 540x1000 px, crisp. Read twice: (1) from a 2x crop of the whole card, (2) from a fresh 2.4x crop of the three columns; no differences. Class letters print with no space after the parenthesis ('(lf)A'), kept verbatim; col1 roll12 'plus injury' on its own line; col3 roll2 'lineout (ss) into as many outs as possible' over four lines (Pipp 1921 precedent)."
+  }
+}
