@@ -7,9 +7,9 @@ from the repository root:
     python3 tools/validate_card.py --all          # every file in the corpus
 
 Each card gets one verdict:
-  FAIL   structurally invalid: a token the importer can't read, a grid that
-         isn't exactly 108 chances (every column must cover dice 2-12 and
-         the d20 1-20 with no gaps or overlaps). Fix it or drop the card.
+  FAIL   structurally invalid: duplicate sides, invalid matchups, percentages
+         or tokens, or a grid that isn't exactly 108 chances. Each column
+         must cover dice 2-12 and the d20 1-20 with no gaps or overlaps.
   CHECK  valid, but the printed record disagrees with Lahman, the player
          doesn't resolve to a Lahman season, or the card misses the
          benchmark bars the test suite holds it to. Re-check the image; if
@@ -21,9 +21,9 @@ Exit status 1 if any card FAILs.
 """
 
 import argparse
-import json
 import math
 import sys
+from collections import defaultdict
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
@@ -36,7 +36,7 @@ from stratogen.benchmark import (  # noqa: E402
     score_pitcher_card, transcription_cases, transcription_sides,
 )
 from stratogen.lahman import default_db  # noqa: E402
-from stratogen.model import CHANCES_PER_CARD  # noqa: E402
+from stratogen.model import BATTER_SIDES, CHANCES_PER_CARD, PITCHER_SIDES  # noqa: E402
 
 # The bars tests/test_transcriptions.py and tests/test_platoon.py apply.
 STRICT_HIT = 0.015      # BA (batters) / hits per PA (pitchers)
@@ -45,32 +45,104 @@ SIDE_BY_SIDE = {"batter": 0.015, "pitcher": 0.010}
 GENERATED_SLACK = 0.002  # generated basic card may trail the real one by this
 
 
-def _structure(path: Path) -> list[str]:
+def _structure(path: Path, *, side=None) -> list[str]:
+    """Structural errors for one file, optionally using an already loaded side."""
+    if side is None:
+        try:
+            side = cj._load_side(path)
+        except (OSError, ValueError, TypeError, AttributeError) as exc:
+            return [f"unreadable: {exc}"]
     problems = []
-    try:
-        side = cj._load_side(path)
-    except Exception as exc:  # noqa: BLE001 - report anything unreadable
-        return [f"unreadable: {exc}"]
-    d = json.loads(path.read_text(encoding="utf-8"))
-    if d.get("cardId", "").endswith("_unofficial"):
+    if side.card_id.endswith("_unofficial"):
         problems.append('cardId must not carry "_unofficial" (use "official": false '
                         "and the file name)")
-    if path.stem.endswith("_unofficial") != (d.get("official") is False):
+    if not isinstance(side.official, bool):
+        problems.append('"official" must be true or false')
+    if path.stem.endswith("_unofficial") != (side.official is False):
         problems.append('"official": false and an _unofficial file name go together')
-    for i, grid in enumerate(side.grids):
+    player = side.player
+    if not isinstance(player.get("name"), str) or not player["name"].strip():
+        problems.append("player.name must be a nonempty string")
+    if player.get("year") is not None and type(player["year"]) is not int:
+        problems.append("player.year must be an integer or null")
+    if player.get("stint") is not None and not isinstance(player["stint"], str):
+        problems.append("player.stint must be a Lahman team ID or null")
+    if side.stat_record is not None:
+        if not isinstance(side.stat_record, dict) or not isinstance(
+                side.stat_record.get("stats", {}), dict):
+            problems.append("expected statRecord.stats to be an object")
+        else:
+            for key, value in cj.stat_record(side).items():
+                if key != "year" and not (type(value) is int or
+                                          type(value) is float and math.isfinite(value)):
+                    problems.append(f"invalid statRecord value for {key}: {value!r}")
+
+    expected = BATTER_SIDES if side.card_type == "batter" else PITCHER_SIDES
+    if side.is_basic:
+        expected = ("all",)
+    if not isinstance(side.grids, list) or not all(isinstance(g, dict) for g in side.grids):
+        return problems + ["expected grids to be a list of objects"]
+    labels = tuple(g.get("vs") for g in side.grids)
+    if len(labels) != len(expected) or not all(label in labels for label in expected):
+        problems.append(f"expected grids vs {expected}, got {labels}")
+    if not side.is_basic:
+        weights = [g.get("percent") for g in side.grids]
+        if not all(type(w) in (int, float) and 0 <= w <= 100 for w in weights):
+            problems.append(f"each grid percent must be within 0-100, got {weights}")
+        elif not math.isclose(sum(weights), 100):
+            problems.append(f"grid percentages must sum to 100, got {weights}")
+    for i, grid in enumerate(side.grids, 1):
         label = grid.get("vs") or f"grid {i}"
+        if (not side.is_basic and side.card_type == "batter"
+                and grid.get("power") not in ("N", "W")):
+            problems.append(f"{label}: expected power N or W")
         try:
-            card = cj._grid_card(side, grid, side.player.get("name", "?"))
+            card = cj._grid_card(side, grid, "?")
         except ValueError as exc:
             problems.append(f"{label}: {exc}")
             continue
         issues = card.validate()
-        total = sum(card.chances().values())
         if issues:
             problems.append(f"{label}: {'; '.join(issues)}")
-        elif not math.isclose(total, CHANCES_PER_CARD, abs_tol=1e-6):
+            continue
+        total = sum(card.chances().values())
+        if not math.isclose(total, CHANCES_PER_CARD, abs_tol=1e-6):
             problems.append(f"{label}: {total:.2f} chances, not {CHANCES_PER_CARD}")
     return problems
+
+
+def _checked_cards(files):
+    """Read once, including a selected side's counterpart for year and stats.
+
+    Never feed malformed files back into the scorer. A broken file elsewhere
+    in the directory must not prevent a verdict for the requested cards.
+    """
+    selected = set(files)
+    grouped, problems = defaultdict(list), {}
+    for path in sorted(selected | set(cj.TRANSCRIPTIONS_DIR.glob("*.json"))):
+        try:
+            side = cj._load_side(path)
+        except (OSError, ValueError, TypeError, AttributeError) as exc:
+            if path in selected:
+                problems[path] = [f"unreadable: {exc}"]
+            continue
+        grouped[side.card_id].append(side)
+    cards = {}
+    for cid, sides in grouped.items():
+        if not any(s.path in selected for s in sides):
+            continue
+        for side in sides:
+            issues = _structure(side.path, side=side)
+            if issues:
+                problems[side.path] = issues
+        if any(s.path in problems for s in sides):
+            continue
+        try:
+            cards[cid] = cj.join_sides(sides)[cid]
+        except ValueError as exc:
+            for side in sides:
+                problems[side.path] = [str(exc)]
+    return cards, problems
 
 
 def _record_checks(case) -> list[str]:
@@ -148,33 +220,24 @@ def main(argv=None) -> int:
                  + ", ".join(map(str, outside)))
 
     db = default_db()
-    failed = False
-    structural = {f: _structure(f) for f in files}
-    card_ids = {}
-    for f in files:
-        if not structural[f]:
-            card_ids.setdefault(json.loads(f.read_text(encoding="utf-8"))["cardId"],
-                                []).append(f)
-    cases = {}
-    if card_ids:
-        cases = {c.card_id: c for c in transcription_cases(db) if c.card_id in card_ids}
-    for f in files:
-        if structural[f]:
-            failed = True
-            print(f"FAIL   {f.name}")
-            for p in structural[f]:
-                print(f"         {p}")
-    for cid, paths in sorted(card_ids.items()):
-        names = ", ".join(p.name for p in paths)
+    cards, structural = _checked_cards(files)
+    for f, issues in sorted(structural.items()):
+        print(f"FAIL   {f.name}")
+        for problem in issues:
+            print(f"         {problem}")
+    cases = {c.card_id: c for c in transcription_cases(db, cards=cards)}
+    selected = set(files)
+    for cid, card in sorted(cards.items()):
+        names = ", ".join(s.path.name for s in card.sides if s.path in selected)
         case = cases.get(cid)
         if case is None:
-            card = cj.load_transcriptions()[cid]
             if card.year is None:
                 print(f"PASS   {names}  (undated/HOF card: structure only)")
             else:
                 print(f"CHECK  {names}")
+                stint = f", stint {card.stint}" if card.stint else ""
                 print(f"         no Lahman {card.card_type} season for "
-                      f"{card.name!r} in {card.year} (name spelling? year?)")
+                      f"{card.name!r} in {card.year}{stint} (check name, year and team)")
             continue
         problems = _record_checks(case)
         score_problems, info = _score_checks(case, db)
@@ -187,7 +250,7 @@ def main(argv=None) -> int:
             print(f"         ! {p}")
         for line in info:
             print(f"           {line}")
-    return 1 if failed else 0
+    return 1 if structural else 0
 
 
 if __name__ == "__main__":

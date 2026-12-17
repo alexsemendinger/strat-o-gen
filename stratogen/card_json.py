@@ -32,8 +32,9 @@ import json
 import re
 from dataclasses import dataclass
 from pathlib import Path
+from typing import Iterable
 
-from .model import AdvancedCard, Card, Split, CATEGORIES, categorize
+from .model import AdvancedCard, Card, Split, CATEGORIES, DICE_WEIGHTS, categorize
 
 TRANSCRIPTIONS_DIR = (
     Path(__file__).resolve().parent.parent / "data" / "real_cards" / "transcriptions")
@@ -182,6 +183,18 @@ class Transcription:
 
 def _load_side(path: Path) -> Side:
     d = json.loads(path.read_text(encoding="utf-8"))
+    if not isinstance(d, dict):
+        raise ValueError("expected one JSON object for the side")
+    if not isinstance(d.get("cardId"), str) or not d["cardId"].strip():
+        raise ValueError("cardId must be a nonempty string")
+    if d.get("cardType") not in ("batter", "pitcher"):
+        raise ValueError("cardType must be batter or pitcher")
+    if d.get("side") not in ("3col", "6col"):
+        raise ValueError("side must be 3col or 6col")
+    if not isinstance(d.get("player", {}), dict):
+        raise ValueError("player must be an object")
+    if not isinstance(d.get("transcription", {}), dict):
+        raise ValueError("transcription must be an object")
     return Side(
         card_id=d["cardId"],
         card_type=d["cardType"],
@@ -205,9 +218,13 @@ def load_transcriptions(directory: str | Path = TRANSCRIPTIONS_DIR,
     paths = sorted(directory.glob("*.json")) if directory.is_dir() else []
     if not paths:
         raise FileNotFoundError(f"no JSON card transcriptions in {directory}")
+    return join_sides(_load_side(path) for path in paths)
+
+
+def join_sides(sides: Iterable[Side]) -> dict[str, Transcription]:
+    """Pair sides by ID, allowing a missing year or stint on either side."""
     cards: dict[str, Transcription] = {}
-    for path in paths:
-        side = _load_side(path)
+    for side in sides:
         card = cards.get(side.card_id)
         if card is None:
             card = Transcription(
@@ -216,6 +233,21 @@ def load_transcriptions(directory: str | Path = TRANSCRIPTIONS_DIR,
                 year=side.player.get("year"),
                 special=side.player.get("specialDesignation"))
             cards[side.card_id] = card
+        else:
+            other = card.sides[0]
+            duplicate = card.basic if side.is_basic else card.advanced
+            if duplicate:
+                raise ValueError(f"duplicate {side.side} side for {side.card_id} "
+                                 f"in {duplicate.path.name} and {side.path.name}")
+            fields = (("cardType", card.card_type, side.card_type),
+                      ("name", card.name, side.player.get("name")),
+                      ("year", card.year, side.player.get("year")),
+                      ("stint", card.stint, side.player.get("stint")))
+            for field, first, second in fields:
+                if first and second and first != second:
+                    raise ValueError(f"{side.card_id} has conflicting {field} "
+                                     f"in {other.path.name} ({first}) and "
+                                     f"{side.path.name} ({second})")
         card.official = card.official and side.official
         if side.player.get("year") and card.year is None:
             card.year = side.player["year"]
@@ -268,12 +300,35 @@ def _cell_splits(cell: dict) -> list[Split]:
     cells list only the alternate in `outcomes` and give the default in
     `raw` alone; it is recovered from there (_situational_default).
     """
-    baseline = [o for o in cell["outcomes"] if o.get("range") is None]
-    ranged = [o for o in cell["outcomes"] if o.get("range") is not None]
+    outcomes = cell.get("outcomes")
+    if not isinstance(outcomes, list) or not outcomes:
+        raise ValueError("expected a nonempty outcomes list")
+    baseline, ranged = [], []
+    for o in outcomes:
+        if not isinstance(o, dict) or not isinstance(o.get("result"), str):
+            raise ValueError("each outcome must have a result string")
+        r = o.get("range")
+        if r is None:
+            baseline.append(o)
+        else:
+            if not (isinstance(r, list) and len(r) == 2
+                    and all(type(n) is int for n in r) and 1 <= r[0] <= r[1] <= 20):
+                raise ValueError(f"invalid d20 range {r!r}, expected [lo, hi] within 1-20")
+            ranged.append(o)
     situational = _is_situational(cell)
     if len(baseline) > 1 or (baseline and ranged and not situational):
         raise ValueError(f"ambiguous cell (several defaults or a default "
                          f"plus a split): {cell.get('raw')!r}")
+    # Clutch alternates do not end up on the baseline Card, so check their
+    # vocabulary and partition here as well.
+    if situational and ranged:
+        covered = []
+        for o in ranged:
+            parse_result(o["result"])
+            lo, hi = o["range"]
+            covered.extend(range(lo, hi + 1))
+        if sorted(covered) != list(range(1, 21)):
+            raise ValueError("clutch alternate d20 ranges must cover 1-20 exactly")
     if situational and not baseline:
         default = _situational_default(cell, ranged)
     elif baseline:
@@ -293,9 +348,27 @@ def _cell_splits(cell: dict) -> list[Split]:
 
 def _grid_card(side: Side, grid: dict, name: str) -> Card:
     columns: dict[int, dict[int, list[Split]]] = {}
+    if not isinstance(grid.get("columns"), list):
+        raise ValueError("expected a columns list")
     for col in grid["columns"]:
-        columns[col["col"]] = {
-            cell["roll"]: _cell_splits(cell) for cell in col["cells"]}
+        number = col.get("col") if isinstance(col, dict) else None
+        if type(number) is not int:
+            raise ValueError("each column must have an integer col")
+        if number in columns:
+            raise ValueError(f"duplicate column {number}")
+        if not isinstance(col.get("cells"), list):
+            raise ValueError(f"column {number}: expected a cells list")
+        rows = columns[number] = {}
+        for cell in col["cells"]:
+            roll = cell.get("roll") if isinstance(cell, dict) else None
+            if type(roll) is not int or roll not in DICE_WEIGHTS:
+                raise ValueError(f"column {number}: invalid roll {roll!r}, expected 2-12")
+            if roll in rows:
+                raise ValueError(f"column {number}: duplicate roll {roll}")
+            try:
+                rows[roll] = _cell_splits(cell)
+            except (AttributeError, TypeError, ValueError) as exc:
+                raise ValueError(f"column {number} roll {roll}: {exc}") from exc
     return Card(name=name.upper(), card_type=side.card_type,
                 team=side.player.get("team"), year=side.player.get("year"),
                 header_lines=[], stats={}, columns=columns)
@@ -394,7 +467,7 @@ def advanced_card_to_json(card: AdvancedCard) -> dict:
         "statRecord": None,
         "transcription": {"confidence": "generated", "uncertainCells": [],
                           "notes": "Generated by stratogen from the season "
-                                   "line and league platoon norms."},
+                                   "line and matchup rates."},
     }
 
 

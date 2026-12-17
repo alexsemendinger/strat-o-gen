@@ -34,7 +34,8 @@ from .lahman import LahmanDB, default_db
 from .model import AdvancedCard, Card, HBP
 from .simulate import (
     RATE_CATEGORIES, actual_batting_rates, actual_pitching_rates,
-    batting_errors, combined_rates, derived_stats, pitching_errors,
+    batting_errors, combined_rates, derived_stats, effective_pa, pitcher_effective_pa,
+    pitching_errors,
 )
 from . import platoon
 
@@ -111,16 +112,21 @@ class TranscriptionCase:
         return self.transcription.card_type
 
 
-def transcription_cases(db: LahmanDB | None = None) -> list[TranscriptionCase]:
+def transcription_cases(db: LahmanDB | None = None, *,
+                        cards: dict[str, Transcription] | None = None,
+                        ) -> list[TranscriptionCase]:
     """Build scoreable cases from the JSON transcriptions.
 
     Only cards that resolve to a real (player, year) in Lahman get a case
     (HOF/undated cards have no single-season context for league averages —
-    they are still parsed and structurally validated elsewhere).
+    they are still parsed and structurally validated elsewhere). A validator
+    can supply only the cards that passed its structural checks.
     """
     db = db or default_db()
     cases = []
-    for card_id, card in sorted(load_transcriptions().items()):
+    if cards is None:
+        cards = load_transcriptions()
+    for card_id, card in sorted(cards.items()):
         if card.year is None:
             continue
         getter = (db.pitching_season if card.card_type == "pitcher"
@@ -136,7 +142,14 @@ def transcription_cases(db: LahmanDB | None = None) -> list[TranscriptionCase]:
             continue
         # a card printed for one stint of a traded player's season is
         # scored against that stint (player.stint = Lahman teamID)
-        stats = getter(pid, card.year, team_id=card.stint) or getter(pid, card.year)
+        stats = getter(pid, card.year, team_id=card.stint)
+        if stats is None:
+            continue  # never substitute a full season for an unmatched stint
+        if card.stint:
+            # A traded player can have plate appearances for one team only.
+            denominator = pitcher_effective_pa if card.card_type == "pitcher" else effective_pa
+            if denominator(stats) <= 0:
+                continue
         reps = {}
         bc = basic_card(card)
         if bc is not None:
