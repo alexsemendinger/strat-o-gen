@@ -410,20 +410,22 @@ innings), all 248 AL/NL seasons 1901-2024:
 
 | era | train R sim/real | held-out R sim/real |
 |---|---|---|
-| 1901-1919 | 0.998 (sd 0.038) | 0.994 (sd 0.038) |
-| 1920-1941 | 1.004 (0.024) | 0.999 (0.022) |
-| 1942-1960 | 1.011 (0.019) | 1.014 (0.020) |
-| 1961-1976 | 1.015 (0.010) | 1.015 (0.013) |
-| 1977-1992 | 1.014 (0.014) | 1.014 (0.021) |
-| 1993-2009 | 1.010 (0.019) | 1.014 (0.011) |
-| 2010-2024 | 1.005 (0.028) | 1.014 (0.020) |
-| all | 1.008 (sd 0.023), range 0.945-1.067 | 1.008 (sd 0.024), range 0.928-1.071 |
+| 1901-1919 | 1.001 (sd 0.040) | 0.996 (sd 0.041) |
+| 1920-1941 | 1.013 (0.027) | 1.004 (0.024) |
+| 1942-1960 | 1.015 (0.012) | 1.013 (0.017) |
+| 1961-1976 | 1.010 (0.016) | 1.015 (0.012) |
+| 1977-1992 | 1.024 (0.021) | 1.015 (0.018) |
+| 1993-2009 | 1.013 (0.015) | 1.019 (0.017) |
+| 2010-2024 | 1.004 (0.025) | 1.011 (0.024) |
+| all | 1.011 (sd 0.024), range 0.961-1.081 | 1.010 (sd 0.025), range 0.927-1.072 |
 
-All 248 seasons land within ±8% (the extremes are 1919 AL at +7.1% and
-1901 AL at −7.2%); 95% of the training and of the held-out seasons are
-within ±5%. On the held-out seasons the other rates average 1.00-1.02 of
-real; SB, CS, HBP, E, WP, SH and GIDP are within ±10% in 98-100% of
-seasons, PB in 88% and IBB in 82%. Double plays turned run 0.89 of real by design: the engine
+All but one of the 248 seasons land within ±8% (the extremes are 1916 NL
+at +8.1% and 1901 AL at −7.3%); 94% of the training and 95% of the
+held-out seasons are within ±5%. On the held-out seasons the other rates
+average 0.99-1.02 of real; SB, CS, HBP, E, WP, SH and GIDP are within ±10%
+in 95-100% of seasons, PB in 89% and IBB in 78%. Reproduce with
+`python3 tools/engine_sweep.py` (a few minutes; `--out` saves per-season
+detail). Double plays turned run 0.89 of real by design: the engine
 turns DP grounders and max-effort lineouts only, not strike-'em-out-
 throw-'em-out, liners or flies doubling a runner off, or outfield
 assists. Weak spots: the dead-ball era drifts with the year (1901-1907
@@ -524,6 +526,14 @@ data/
     transcriptions/     73 more in JSON: 108 sides (basic + advanced, symbols)
 tests/                  pytest suite (parser, data, benchmark, platoon, app,
                         CLI, service)
+tools/
+  validate_card.py      Check new real-card transcriptions (structure, record, bars)
+  claim_card.py         Claim a card before transcribing (parallel hunters)
+  engine_sweep.py       Engine vs all 248 AL/NL league-seasons (README table)
+  real_cards_inventory.py  Inventory table for the transcriptions README
+  som365/               Convert saved Baseball 365 card pages to corpus files
+docs/CARD_HUNTING.md    How to find and transcribe more real cards
+CLAUDE.md               Working notes for Claude Code sessions
 ```
 
 `STRAT_CARD_MAKER_SPEC_v2.md` is the original project spec, kept for

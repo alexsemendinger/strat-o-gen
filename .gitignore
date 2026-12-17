@@ -44,3 +44,7 @@ Thumbs.db
 
 # Logs
 *.log
+
+# Card-hunting claims registry (tools/claim_card.py)
+.card_claims.txt
+.card_claims.lock
