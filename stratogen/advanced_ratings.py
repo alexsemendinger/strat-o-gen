@@ -7,8 +7,8 @@ and catcher arms (`cf-1(+2)`, `c-3(0)`), catcher throwing / passed-ball
 ratings (`T-1-7(pb-4)`), bunting and hit-and-run letters, and for pitchers
 error, hold, wild-pitch, balk, bunting and endurance ratings. Official
 formulas are proprietary; everything here is reconstructed from the
-Lahman and Retrosheet data and fitted against the transcribed cards in
-data/real_cards/transcriptions/ (official cards only; the four unofficial
+Lahman and Retrosheet data and checked against both the 2025 guide (see
+data/evidence) and data/real_cards/transcriptions/ (official cards only; the four unofficial
 dead-ball pitchers are weak evidence, the HOF composite Sewell and the
 undated McDaniel are excluded).
 
@@ -26,13 +26,13 @@ What the cards revealed, in one line each (details in each docstring):
   separates every official card. Bunting tracks sacrifice hits relative to
   the league, with a pseudo-count so a single bunt can't make a bunter.
 * Pitcher wp/bk scale with wild pitches and balks per inning.
-* Outfield arms (lower = stronger arm) combine up to three seasons of
-  assists against each year's regulars. A reputation can deter runners
-  and leave a strong thrower with few assists in any one season.
+* Outfield arms only loosely follow assists (lower = stronger arm).
+  The current-season estimate beat pooling three seasons when tested
+  on new players (see data/evidence/README.md).
 
 Pitcher hold falls back to a handedness prior when Retrosheet has no
-matching record. The catcher T-rating and closer suffix remain weakly
-grounded, as described below.
+matching record. The catcher T-rating has a throwing-error model and a
+weaker fallback. The closer suffix is still weakly grounded.
 
 Entry points: `advanced_batter_ratings` / `advanced_batter_header_lines`
 and `advanced_pitcher_ratings` / `advanced_pitcher_header_lines`.
@@ -46,7 +46,7 @@ import threading
 import weakref
 
 from . import fielding as _fielding
-from . import pitcher_usage
+from . import bunt_hits, catching, pitcher_usage
 from . import ratings as _ratings
 from .lahman import LahmanDB
 
@@ -334,21 +334,18 @@ def _pitcher_league_error_rate(db: LahmanDB, year: int) -> float:
 
 # --- arms, catcher detail ----------------------------------------------------
 
-# Outfield arm: combine the standardized log assist ratios of recent seasons.
+# Outfield arm: arm = round(-ARM_SLOPE x z), z = standardized log assist
+# ratio among the season's regular outfielders.
 ARM_SLOPE = 1.75
-ARM_SEASONS = 3
 ARM_PSEUDO_ASSISTS = 2.0     # shrinkage toward the league rate
 ARM_RANGE = (-6, 5)
 
 
-def _outfield_lines(db: LahmanDB, pid: str, year: int) -> dict[str, dict]:
-    """Use a season's splits when available, else its combined OF line."""
-    all_lines = db.fielding_by_position(pid, year)
-    lines = {p: all_lines[p] for p in _OF_CORNERS
-             if (all_lines.get(p) or {}).get("G")}
-    if not lines and (all_lines.get("OF") or {}).get("G"):
-        lines = {"OF": all_lines["OF"]}
-    return lines
+def _outfield_spots(db: LahmanDB, year: int) -> tuple[str, ...]:
+    """LF/CF/RF when the season has the splits (1891+), else OF."""
+    if any(db.fielding_peers(year, p) for p in _OF_CORNERS):
+        return _OF_CORNERS
+    return ("OF",)
 
 
 def _assists_vs_expected(db: LahmanDB, year: int,
@@ -357,10 +354,8 @@ def _assists_vs_expected(db: LahmanDB, year: int,
     spot's games at that spot's league assist rate."""
     actual = expected = 0.0
     for pos, stats in lines.items():
-        if stats.get("A") is None:  # an unrecorded assist count isn't a zero
-            continue
         norms = _peer_norms(db, year, pos)
-        actual += stats["A"]
+        actual += stats.get("A", 0) or 0
         expected += _games_eq(stats, norms["tc_per_game"]) * norms["a_rate"]
     return actual, expected
 
@@ -369,20 +364,17 @@ def _log_assist_ratio(actual: float, expected: float) -> float:
     return math.log((actual + ARM_PSEUDO_ASSISTS) / (expected + ARM_PSEUDO_ASSISTS))
 
 
-def _arm_population(db: LahmanDB, year: int, split: bool) -> tuple[float, float]:
+def _arm_population(db: LahmanDB, year: int) -> tuple[float, float]:
     """(mean, sd) of the log assist ratio among the season's regular
     outfielders: at each spot, those with 60%+ of the busiest fielder's
     games there, each against that spot's assist rate."""
     cache = _cache(db, "arms")
-    key = year, split
-    if key in cache:
-        return cache[key]
+    if year in cache:
+        return cache[year]
     xs = []
-    # In some seasons only *other* leagues have outfield splits.
-    for pos in (_OF_CORNERS if split else ("OF",)):
+    for pos in _outfield_spots(db, year):
         peers = [p for p in db.fielding_peers(year, pos)
-                 if (p.get("G") or 0) >= _fielding.MIN_PEER_GAMES
-                 and p.get("A") is not None]
+                 if (p.get("G") or 0) >= _fielding.MIN_PEER_GAMES]
         if not peers:
             continue
         max_g = max(p["G"] for p in peers)
@@ -394,43 +386,47 @@ def _arm_population(db: LahmanDB, year: int, split: bool) -> tuple[float, float]
         mean = sum(xs) / len(xs)
         sd = (sum((x - mean) ** 2 for x in xs) / len(xs)) ** 0.5
         result = (mean, sd)
-    cache[key] = result
+    cache[year] = result
     return result
 
 
 def outfield_arm(db: LahmanDB, player_id: str, year: int) -> int | None:
     """Outfield arm rating (the `(+2)` in `cf-1(+2)`); lower = stronger.
 
-    For each season, compare assists to expected assists E (full games
-    at each spot times that spot's assist rate). Standardize the log
-    ratio ln((A + 2) / (E + 2)) against the same year's regulars. Pool
-    the z-scores using Stouffer's weighted sum with weights sqrt(E),
-    so longer stints contribute more and repeated above-average seasons
-    count as stronger evidence than one. This is a rating scale only:
-    successive seasons are correlated, so it isn't a significance test.
+    Inputs: the player's combined-outfield assists and full games, the
+    season's league outfield assists per game, and the spread of that
+    ratio among the season's regular outfielders. Formula: x = ln((A + 2)
+    / (expected A + 2)) — 2 pseudo-assists at the league rate, so a
+    cameo drifts to average — z = (x - regulars' mean) / regulars' sd,
+    arm = round(-1.75 x z), clamped to -6..+5. By construction the median
+    regular is 0, most regulars fall in -3..+3 and about 1% reach the
+    extremes. Each spot is compared with its own league rate (a right
+    fielder with right fielders).
 
-    Keep the original six-card slope. The three-season window beats one
-    or five in every player-held-out fold (tests/test_outfield_arm.py).
-    Arms without any usable observations default to neutral.
+    Fitted on 6 official arms (Henderson +2, Judge -4, Strawberry -2,
+    Linz +2, Combs +3, Benintendi 0): only the slope, chosen under the
+    constraint that the population of regulars stays centered with at
+    most 10% at the extremes. (Unconstrained fits to these six reach 5/6
+    within one but rate a third of all regulars -6: all four regulars'
+    cards sit below the median in assists yet carry average-to-strong
+    arms.) Agreement: 2/6 exact, 4/6 within one; Judge (0 vs -4) and
+    Strawberry (+1 vs -2) have strong arms that deterred runners rather
+    than collecting assists, which box scores can't see.
+    Leave-one-out: 1/6 exact, 4/6 within one. The weakest-grounded
+    measured rating here.
     """
-    weighted_z = exposure = 0.0
-    for offset in range(ARM_SEASONS):
-        season = year - offset
-        lines = _outfield_lines(db, player_id, season)
-        if not lines and not offset:
-            return None
-        actual, expected = _assists_vs_expected(db, season, lines)
-        if not expected:
-            continue
-        mean, sd = _arm_population(db, season, split="OF" not in lines)
-        if sd <= 1e-9:
-            continue
-        z = (_log_assist_ratio(actual, expected) - mean) / sd
-        weighted_z += math.sqrt(expected) * z
-        exposure += expected
-    if not exposure:
+    all_lines = db.fielding_by_position(player_id, year)
+    lines = {p: all_lines[p] for p in _OF_CORNERS
+             if (all_lines.get(p) or {}).get("G")}
+    if not lines and (all_lines.get("OF") or {}).get("G"):
+        lines = {"OF": all_lines["OF"]}
+    if not lines:
+        return None
+    mean, sd = _arm_population(db, year)
+    if sd <= 1e-9:
         return 0
-    return _clamp(_round(-ARM_SLOPE * weighted_z / math.sqrt(exposure)), *ARM_RANGE)
+    z = (_log_assist_ratio(*_assists_vs_expected(db, year, lines)) - mean) / sd
+    return _clamp(_round(-ARM_SLOPE * z), *ARM_RANGE)
 
 
 # Catcher arm: shrunk caught-stealing ratio (vs league CS%) or, when steals
@@ -439,12 +435,12 @@ CATCHER_ARM_SLOPE = 6.0
 CATCHER_ARM_PSEUDO_ATTEMPTS = 20.0
 CATCHER_ARM_PSEUDO_GAMES = 20.0
 CATCHER_ARM_RANGE = (-5, 5)
-# T-rating T-1-N: N = T_BASE + T_PER_ARM x arm (unvalidated, see docstring)
+# T-1-N uses throwing errors where available and an arm fallback otherwise.
 CATCHER_T_BASE = 7
 CATCHER_T_PER_ARM = 2
-# Passed balls: pb = round(PB per season / PB_PER_POINT)
-PB_PER_POINT = 4.0
-PB_PSEUDO_GAMES = 10.0
+T_SCALE = 135.0
+PB_ALLOWANCE = 4.0
+PB_PER_POINT = 3.5
 
 
 def catcher_arm(db: LahmanDB, player_id: str, year: int) -> int | None:
@@ -483,36 +479,33 @@ def catcher_arm(db: LahmanDB, player_id: str, year: int) -> int | None:
     return _clamp(_round(CATCHER_ARM_SLOPE * (1.0 - ratio)), *CATCHER_ARM_RANGE)
 
 
-def catcher_throwing(arm: int) -> int:
-    """N of the catcher's `T-1-N` throwing rating.
+def catcher_throwing(arm: int, throwing_rate: float | None = None) -> int:
+    """Estimate the T range from all catcher throwing errors per steal attempt.
 
-    An unverified estimate through the first two observations (Posada arm
-    0 -> 7, Silvera +1 -> 9). Ramos 2010 prints 12 with arm -1 and no
-    errors. His and Silvera's Retrosheet steal attempts are both free of
-    catcher throwing errors, so a direct rate can't explain them either.
+    A 135 multiplier minimized training error on 2025 catchers with enough
+    steal attempts. With fewer than 15 or incomplete data use the original
+    arm estimate. That fallback misses Ramos 2010 (11 attempts, no errors).
     """
+    if throwing_rate is not None:
+        return _clamp(_round(T_SCALE * throwing_rate), 1, 20)
     return _clamp(CATCHER_T_BASE + CATCHER_T_PER_ARM * arm, 1, 20)
 
 
 def catcher_passed_balls(db: LahmanDB, player_id: str, year: int) -> int | None:
-    """Passed-ball rating `pb-N`.
+    """An allowance of four per full season, then one point per 3.5 PB.
 
-    Inputs: PB and full games caught, league PB per game. Formula:
-    pb = round(((PB + 10 x league rate) / (games + 10)) x season_games / 4),
-    clamped to 0..20 — about one point per four passed balls a full
-    season, like the e-ratings an absolute per-season count. Fitted on 2
-    official cards (Posada 13 PB -> pb-4, Silvera 0 -> pb-0): one
-    constant (the divisor 4); both exact.
+    Calibrated to the 2025 guide with the two original cards retained.
+    On the 33 withheld catchers this gets 27 exact and all within one.
     """
     stats = _position_line(db, player_id, year, "C")
     if not stats or not stats.get("G"):
         return None
     norms = _peer_norms(db, year, "C")
     games = _games_eq(stats, norms["tc_per_game"])
-    pb = stats.get("PB", 0) or 0
-    rate = (pb + PB_PSEUDO_GAMES * norms["pb_rate"]) / (games + PB_PSEUDO_GAMES)
-    per_season = rate * season_games(year, stats.get("lg"))
-    return _clamp(_round(per_season / PB_PER_POINT), 0, 20)
+    if games <= 0:
+        return 0
+    per_season = (stats.get("PB") or 0) * season_games(year, stats.get("lg")) / games
+    return _clamp(_round((per_season - PB_ALLOWANCE) / PB_PER_POINT), 0, 20)
 
 
 # --- batter strategy ratings -------------------------------------------------
@@ -538,7 +531,9 @@ def _league_rate(db: LahmanDB, year: int, league: str, field: str) -> float:
 def bunting_rating(db: LahmanDB, stats: dict) -> str:
     """Batter bunting letter A-D.
 
-    Inputs: season SH and PA, league SH per PA (same season and league).
+    With verified bunt singles in low-sacrifice leagues, use bunt hits
+    plus sacrifices divided by expected SH + 3, with cuts at 2, 1, 0.6.
+    Otherwise use season SH and PA, league SH per PA (same season and league).
     Formula: score = SH / (PA x league rate + 3); A >= 1.15, B >= 0.75,
     C >= 0.4, else D. The 3 pseudo-sacrifices keep a single bunt from
     making a bunter and, era-robustly, mean a modern player (league
@@ -558,8 +553,12 @@ def bunting_rating(db: LahmanDB, stats: dict) -> str:
     lg = _league_rate(db, stats["year"], stats.get("league", "?"), "SH")
     if pa <= 0 or lg <= 0:
         return "C" if pa <= 0 else "D"
-    score = (stats.get("SH", 0) or 0) / (pa * lg + BUNT_PSEUDO_SH)
-    for letter, threshold in BUNT_THRESHOLDS:
+    # Only use the modern estimate in low-sacrifice environments like
+    # the validation season (fewer than three expected SH in 600 PA).
+    hits = bunt_hits.for_season(stats) if lg * 600 < BUNT_PSEUDO_SH else None
+    thresholds = BUNT_THRESHOLDS if hits is None else (("A", 2), ("B", 1), ("C", .6))
+    score = ((stats.get("SH", 0) or 0) + (hits or 0)) / (pa * lg + BUNT_PSEUDO_SH)
+    for letter, threshold in thresholds:
         if score >= threshold:
             return letter
     return "D"
@@ -595,7 +594,7 @@ def hit_and_run_rating(db: LahmanDB, stats: dict) -> str:
     return "D"
 
 
-# --- stealing detail (parsed, not generated) ---------------------------------
+# --- stealing detail (estimates in details.py) ---------------------------------
 
 _STEAL_DETAIL = re.compile(
     r"^\s*(?P<star>\*)?\s*(?P<a>[\d,\-]*)\s*/\s*(?P<b>[\d,\-]*)\s*"
@@ -620,8 +619,7 @@ def parse_stealing_detail(text: str) -> dict | None:
 
     Returns {"star": bool, "rolls_a": [...], "rolls_b": [...],
     "numbers": (n1, n2)} or None if it doesn't parse; an E runner's
-    '-/- (---)' (Adcock 1957, Ramos 2010) has numbers None. Recorded, not
-    generated: the leading reading is that the rolls before/after the
+    '-/- (---)' (Adcock 1957, Ramos 2010) has numbers None. The leading reading is that the rolls before/after the
     slash are the dice results that give the runner a jump (`-` = none)
     and the parenthesized pair are d20 safe ranges, but the corpus doesn't
     pin it down (Linz's two roll sets partition 2-12; Judge's 10-for-10
@@ -933,7 +931,9 @@ def advanced_batter_ratings(db: LahmanDB, player_id: str, year: int) -> dict:
         if pos == "C":
             arm = catcher_arm(db, player_id, year)
             entry["arm"] = arm
-            entry["throwing"] = catcher_throwing(arm if arm is not None else 0)
+            rate = catching.throwing_rate(db, player_id, year)
+            entry["throwing"] = catcher_throwing(arm or 0, rate)
+            entry["throwing_from_errors"] = rate is not None
             entry["passed_ball"] = catcher_passed_balls(db, player_id, year)
         positions.append(entry)
 

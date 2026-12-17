@@ -2,13 +2,12 @@
 
 from __future__ import annotations
 
-import gzip
 from functools import lru_cache
-from pathlib import Path
 from typing import NamedTuple
 
+from .event_data import DIRECTORY, rows_by_year
 
-FILE = Path(__file__).resolve().parents[1] / "data" / "retrosheet" / "pitching.csv.gz"
+FILE = DIRECTORY / "pitching.csv.gz"
 
 
 class Usage(NamedTuple):
@@ -22,23 +21,10 @@ class Usage(NamedTuple):
     runners: int
 
 
-@lru_cache(maxsize=1)
-def _by_year():
-    """Keep rows compact and unpack only the seasons in use."""
-    years = {}
-    if FILE.is_file():
-        with gzip.open(FILE, "rb") as fh:
-            next(fh)
-            for row in fh:
-                year = int(row.split(b",", 2)[1])
-                years.setdefault(year, []).append(row)
-    return years
-
-
 @lru_cache(maxsize=6)
 def _season(year):
     lines = {}
-    for row in _by_year().get(year, ()):
+    for row in rows_by_year(FILE).get(year, ()):
         pid, _, *counts = row.decode("ascii").split(",")
         lines[pid] = Usage(*map(int, counts))
     return lines

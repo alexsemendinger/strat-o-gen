@@ -7,18 +7,15 @@ full-season splits. The league model remains the fallback.
 """
 from __future__ import annotations
 
-import gzip
 from functools import lru_cache
-from pathlib import Path
 from typing import NamedTuple
 
 from .model import HR, DOUBLE, TRIPLE, SINGLE, WALK, SO, HBP
 from .simulate import effective_pa
 
-FILE = Path(__file__).resolve().parents[1] / "data" / "retrosheet" / "splits.csv.gz"
-ATTRIBUTION = ('The information used here was obtained free of charge from and is '
-               'copyrighted by Retrosheet. Interested parties may contact '
-               'Retrosheet at "www.retrosheet.org".')
+from .event_data import DIRECTORY, rows_by_year, ATTRIBUTION
+
+FILE = DIRECTORY / "splits.csv.gz"
 MIN_PA = 50
 
 
@@ -110,24 +107,10 @@ class Splits(NamedTuple):
         return result
 
 
-@lru_cache(maxsize=1)
-def _by_year():
-    # Store compact bytes, expanding only the few years being used.
-    if not FILE.is_file():
-        return {}
-    years = {}
-    with gzip.open(FILE, "rb") as fh:
-        next(fh)
-        for row in fh:
-            year = int(row.split(b",", 2)[1])
-            years.setdefault(year, []).append(row)
-    return years
-
-
 @lru_cache(maxsize=6)
 def _season(year):
     season = {}
-    for row in _by_year().get(year, ()):
+    for row in rows_by_year(FILE).get(year, ()):
         pid, _, kind, *fields = row.decode("ascii").strip().split(",")
         if not pid or len(fields) != 17:
             raise ValueError("unexpected Retrosheet split format")

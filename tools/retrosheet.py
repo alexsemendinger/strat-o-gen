@@ -22,6 +22,7 @@ sys.path.insert(0, str(ROOT))
 from stratogen.lahman import default_db  # noqa: E402
 from stratogen.splits import FILE, Line, Splits  # noqa: E402
 from tools.pitcher_usage import HEADER as USAGE_HEADER, usage  # noqa: E402
+from tools.catcher_usage import HEADER as CATCHER_HEADER, catchers  # noqa: E402
 
 FIELDS = ("PA", "1B", "2B", "3B", "HR", "BB", "SO", "HBP")
 HEADER = ["playerID", "yearID", "kind"] + [
@@ -40,9 +41,9 @@ def events(seasons, year, cwevent):
     if not files or not (folder / f"TEAM{year}").is_file():
         raise ValueError(f"No events or roster index for {year} in {folder}")
     cmd = [cwevent, "-y", str(year), "-Q", "-n", "-f",
-           "0,12-14,16,17,34,35,38-40,66-71", "-x", "11,13,19", *files]
-    # One season at a time, in memory. Read the same event stream twice for
-    # the two extracts without retaining millions of parsed rows or any raw
+           "0,12-14,16-18,34,35,38-40,52-57,66-71", "-x", "11,13,19", *files]
+    # One season at a time, in memory. Read the same event stream three times for
+    # the three extracts without retaining millions of parsed rows or any raw
     # event files in this repository.
     return io.StringIO(subprocess.check_output(cmd, cwd=folder, encoding="ascii"))
 
@@ -125,12 +126,14 @@ def build(seasons, cwevent, start, end, output):
     for retro, player in db._read("People", ["retroID", "playerID"]):
         if retro:
             ids[retro].append(player)
-    split_rows, pitch_rows = [], []
+    split_rows, pitch_rows, catcher_rows = [], [], []
     for year in range(start, end + 1):
         with events(seasons, year, cwevent) as stream:
             rows = sorted(verified(db, ids, year, csv.reader(stream)))
             stream.seek(0)
             pitchers = sorted(usage(csv.reader(stream), year, ids))
+            stream.seek(0)
+            catcher_rows.extend(sorted(catchers(db, csv.reader(stream), year, ids)))
         if not rows or not pitchers:
             raise ValueError(f"No matching seasons found for {year}")
         split_rows.extend(rows)
@@ -139,6 +142,7 @@ def build(seasons, cwevent, start, end, output):
     output.mkdir(parents=True, exist_ok=True)
     write_extract(output / "splits.csv.gz", HEADER, split_rows)
     write_extract(output / "pitching.csv.gz", USAGE_HEADER, pitch_rows)
+    write_extract(output / "catching.csv.gz", CATCHER_HEADER, catcher_rows)
 
 
 if __name__ == "__main__":
@@ -148,6 +152,6 @@ if __name__ == "__main__":
     parser.add_argument("--start", type=int, default=1907)
     parser.add_argument("--end", type=int, default=2025)
     parser.add_argument("--output", type=Path, default=FILE.parent,
-                        help="directory to write the two extracts")
+                        help="directory to write the three extracts")
     args = parser.parse_args()
     build(args.seasons, args.cwevent, args.start, args.end, args.output)

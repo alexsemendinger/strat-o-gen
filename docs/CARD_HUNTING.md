@@ -123,9 +123,23 @@ Flickr image files return 403.
 4. **Archived fan and league sites** that posted card scans (find via web
    search, read via Wayback).
 
-A first attempt at leads 1-3 was cut off by a usage limit before it
-produced anything, and its work was lost with its container. Hunters
-should commit and push their branch after every few cards.
+## Archive search notes
+
+- The Cloud network policy blocked both the [Museum issue 16
+  link](https://strat-digital-museum.s3.amazonaws.com/Strat+Fan/12.92+-+Issue+16.pdf)
+  and [Wayback's sphere index](https://web.archive.org/cdx/search/cdx?url=strat-o-matic.com/sphere/*&output=json&fl=timestamp,original,mimetype,statuscode&collapse=urlkey)
+  before reaching the publishers. Other issues and archived Talk Show
+  pages remain open leads. The two local 365 examples already correspond
+  to the Drysdale and Yastrzemski transcriptions.
+- [TheGnewGuy's league summaries](https://github.com/TheGnewGuy/Strat-O-Matic-Baseball/tree/dbe009809defbb0cd27b69f2cc7a1668cbec1e58/data)
+  supplied independent checks for pitcher roles and ratings. See
+  [the archival sample](../data/evidence/ARCHIVAL.md) for filters,
+  the arm encoding problem, and the comparison with the generator.
+  Keep these secondary observations separate from official cards.
+- [StratGatherer's 2017 index](https://github.com/michaelveloso/StratGatherer/blob/7861a61c851f767102cfeda1c0d85bc07912fe91/2017_strat_ratings.csv)
+  lists position ranges. It has no arm, hold or endurance columns.
+  [WSOB's team records](https://github.com/keithvenh/WSOB/tree/5048d5db1a5240988233c94ebeda30ff35d868a5/lib/seeds)
+  give season totals and composites without those ratings.
 
 ## Running hunters as sub-agents
 

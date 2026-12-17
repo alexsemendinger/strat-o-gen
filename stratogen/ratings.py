@@ -150,25 +150,26 @@ def batter_header_lines(stats: dict,
 
 
 STARTER_MIN_GS = 2
-RELIEF_MIN_GAMES = 3
+RELIEF_MIN_SHARE = 0.05
 
 
 def pitcher_roles(stats: dict) -> tuple[str, ...]:
     """The same roles on both sides, primary role first.
 
-    Minimums apply only to a secondary job. Mendoza 2001's two starts
-    print both roles, Bruney 2008's one only relief. In the other direction
-    Feldman 2009's three relief appearances print both (basic), Drysdale
-    1965's two only starter (advanced). A lone start in a one-game season
-    still makes a starter. Ties go to the starter.
+    Two starts and at least 5% of games in relief qualify for both roles.
+    Mendoza 2001 started twice, Bruney 2008 only once. Drysdale 1965
+    relieved twice in 44 games and only has a starter rating. The 1997
+    league records list Astacio (2 of 33) and Cloude (1 of 10) with both
+    jobs. See data/evidence/ARCHIVAL.md. Keep the primary role even for a
+    single appearance. Ties go to the starter.
     """
     games = stats.get("G") or 0
     starts = stats.get("GS") or 0
     relief = games - starts
+    if starts >= STARTER_MIN_GS and relief >= games * RELIEF_MIN_SHARE:
+        return ("starter", "relief") if starts >= relief else ("relief", "starter")
     if starts and starts >= relief:
-        return ("starter", "relief") if relief >= RELIEF_MIN_GAMES else ("starter",)
-    if starts >= STARTER_MIN_GS:
-        return ("relief", "starter")
+        return ("starter",)
     return ("relief",) if relief else ()
 
 

@@ -48,9 +48,9 @@ def _check_roles(label, stats, printed):
 def test_roles_on_every_dated_official_pitcher_side():
     """32/32 sides (4 text, 15 basic JSON, 13 advanced JSON) agree.
 
-    Feldman 2009 (3 relief appearances) and Drysdale 1965 (2) separate
-    the secondary-role cutoff. Each was missed on its own printed side
-    with separate 5-game basic and 2-game advanced thresholds.
+    Feldman 2009 (3 of 34 relief appearances) and Drysdale 1965 (2 of
+    44) straddle the 5% cutoff. Both original sides still agree after
+    checking the 1997 league records in tests/test_archival.py.
     """
     rows = list(_printed_roles())
     assert len(rows) >= 32
@@ -65,6 +65,10 @@ def test_roles_on_every_dated_official_pitcher_side():
     (3, 1, ("relief",)),
     (5, 2, ("relief", "starter")),
     (6, 3, ("starter", "relief")),
+    (20, 19, ("starter", "relief")),  # exactly 5%
+    (21, 20, ("starter",)),
+    (33, 31, ("starter", "relief")),  # Astacio 1997
+    (44, 42, ("starter",)),           # Drysdale 1965
 ])
 def test_minimum_applies_only_to_secondary_job(games, starts, roles):
     stats = {"year": 2014, "league": "AL", "IP": 10, "GS": starts, "G": games}

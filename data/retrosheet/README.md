@@ -4,7 +4,7 @@ The information used here was obtained free of charge from and is
 copyrighted by Retrosheet. Interested parties may contact Retrosheet at
 "www.retrosheet.org".
 
-These two offline tables summarize regular-season American, National and
+These four offline tables summarize regular-season American, National and
 Federal League games from 1907 through 2025. They use the
 [December 2026 Retrosheet release maintained by Chadwick Baseball Bureau](https://github.com/chadwickbureau/retrosheet/tree/96130713c01dcd970e8aa9acf8d9e204ca199c8c),
 the [Chadwick event parser](https://github.com/chadwickbureau/chadwick/tree/88308c6e68b6bae847e2bebbf9974f7c2d3bd96c)
@@ -56,6 +56,17 @@ count steals and caught stealings with that pitcher on the mound.
 `PAWithRunners` counts plate appearances starting with any base occupied.
 The catcher, runners and game situation also affect these figures.
 
+`catching.csv.gz` has 6,465 catcher-seasons matched on errors, steals
+allowed and caught stealing. It counts throwing errors in any of the
+three event error fields. The model needs at least 15 matched steal
+attempts. The numerator includes throwing errors on plays other than
+steals, such as attempts to retire a batter at first.
+
+`bunting.csv.gz` has 71,848 batting lines with 41,514 recorded bunt
+singles. Each row matches Lahman on AB, H, SH and PA. A bunt single
+requires both a single and the bunt flag in the event data. An unmarked
+bunt is invisible here, even if the full-season totals agree.
+
 ## Rebuilding the tables
 
 The developer tool needs a local Retrosheet checkout and Chadwick's
@@ -75,10 +86,12 @@ git -C "$work/chadwick" checkout 88308c6e68b6bae847e2bebbf9974f7c2d3bd96c
         src/cwlib/*.c src/cwtools/{output,cwevent,cwtools}.c -o "$work/cwevent"
 )
 python3 tools/retrosheet.py "$work/retrosheet/seasons" --cwevent "$work/cwevent"
-python3 -m pytest -q tests/test_retrosheet.py tests/test_historical_splits.py
+python3 tools/bunt_hits.py "$work/retrosheet/seasons" --cwevent "$work/cwevent"
+python3 -m pytest -q tests/test_retrosheet.py tests/test_historical_splits.py tests/test_enriched_cards.py tests/test_bunt_hits.py
 ```
 
 For a quick check, append `--start 2024 --end 2025 --output "$work/check"`
-to the generator command. This writes the subset outside the project.
+to the first generator command. For the separate bunting command
+use `--output "$work/bunting.csv.gz"` to specify the output file.
 For a new season, update Lahman, select the matching Retrosheet release,
 raise `--end`, check the new coverage and rerun the full suite.
