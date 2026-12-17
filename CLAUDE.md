@@ -26,7 +26,9 @@ As of 2026-12 all recent work lives on `ccr-d372cee0-gfq9do` (PR #13), about
 ## Commands
 
 ```bash
+python3 -m pip install flask pytest       # once (or use a venv; see README)
 python3 -m pytest -q                      # ~25 s, ~1,320 tests, must stay green
+                                          # ("no tests ran" = Flask missing)
 python3 app.py --no-browser               # web app on http://localhost:5001
 python3 generate_card.py "Willie Mays" 1965 [--advanced] [--pitcher]
 python3 tools/engine_sweep.py             # engine vs 248 real league-seasons (minutes)
