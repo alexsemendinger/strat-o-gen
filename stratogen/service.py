@@ -17,7 +17,7 @@ import time
 from collections import OrderedDict
 from dataclasses import dataclass, field, replace
 
-from . import platoon, splits
+from . import details, platoon, splits
 from .advanced_ratings import (
     advanced_batter_header_lines, advanced_batter_ratings,
     advanced_pitcher_header_lines, advanced_pitcher_ratings,
@@ -221,6 +221,7 @@ class CardSet:
     def advanced_data(self) -> dict:
         data = advanced_card_to_json(self.advanced)
         data["transcription"]["notes"] = self.advanced_explainer()
+        data["estimatedDetails"] = details.NOTE
         data["attribution"] = splits.ATTRIBUTION
         return data
 
@@ -257,6 +258,8 @@ class CardSet:
             "team_note": self.team_note(),
             "card_html": self.basic_html(),
             "advanced_html": self.advanced_html(),
+            "estimated_details": details.NOTE if self.advanced.stealing_detail or
+                any(s.card.markers for s in self.advanced.sides) else None,
             "warnings": self.warnings,
             "advanced_warnings": self.advanced_warnings,
             "accuracy": [list(r) for r in self.honesty["basic"]],
@@ -386,10 +389,10 @@ def _build(db, player_id: str, year: int, kind: str) -> CardSet:
                 stats, league, position_ratings=positions, context=ctx, observed=observed)
             ratings = advanced_batter_ratings(db, player_id, year)
             header = advanced_batter_header_lines(ratings)
-            if any(p.get("throwing") is not None for p in ratings["positions"]):
+            if any(p.get("throwing_from_errors") is False for p in ratings["positions"]):
                 warn_a = warn_a + [
-                    "the catcher throwing rating (T) is a rough estimate. Only "
-                    "three reference cards are available to check it."]
+                    "the catcher throwing rating (T) is estimated from his arm. "
+                    "Too few verified steal attempts were available."]
             opposing = average_pitcher_chances(league)
             denominator = effective_pa(stats)
             blank = [p for p in unrecorded_positions(db, player_id, year)
@@ -408,6 +411,10 @@ def _build(db, player_id: str, year: int, kind: str) -> CardSet:
                         status=422, years=db.playable_years(player_id, kind)) from exc
 
     advanced = replace(advanced, header_lines=header)
+    if kind == "batter":
+        advanced.stealing_detail = details.stealing_detail(stats)
+    for grid in advanced.sides:
+        grid.card.markers = details.grid_markers(grid.card)
     basic_warnings = tidy_warnings(warn_b, kind, year)
     adv_all = tidy_warnings(warn_a, kind, year)
     advanced_warnings = [w for w in adv_all if w not in basic_warnings]
@@ -655,7 +662,7 @@ def card_document(cs: CardSet, sides: str = "both") -> str:
              f"{'pitcher' if cs.kind == 'pitcher' else 'batter'} card</p>",
              f'<p class="doc-tip no-print">{html.escape(PRINT_TIP)} '
              '<button type="button" onclick="window.print()">Print</button></p>',
-             '<div class="doc-cards">']
+             _optional_details(sides), '<div class="doc-cards">']
     if sides in ("basic", "both"):
         parts.append(cs.basic_html())
     if sides in ("advanced", "both"):
@@ -687,6 +694,14 @@ def card_document(cs: CardSet, sides: str = "both") -> str:
     return document_html(f"{cs.title} {cs.kind} card", "".join(parts))
 
 
+def _optional_details(sides):
+    if sides == "basic":
+        return ""
+    return ('<p class="doc-tip no-print"><label><input type="checkbox" '
+            'onchange="document.body.classList.toggle(\'som-details\',this.checked);'
+            'somFitCards(document)"> ' + html.escape(details.NOTE) + '</label></p>')
+
+
 def team_document(ts: TeamSet, sides: str = "both") -> str:
     """A printable team sheet: every card of the set at true size, basic
     sides 4 to a page, advanced sides 2 to a page (basic pages first when
@@ -697,6 +712,7 @@ def team_document(ts: TeamSet, sides: str = "both") -> str:
              f'{ts.team["W"]}-{ts.team["L"]} · {len(ts.cards)} cards</p>',
              f'<p class="doc-tip no-print">{html.escape(PRINT_TIP)} '
              '<button type="button" onclick="window.print()">Print</button></p>']
+    parts.append(_optional_details(sides))
     if sides in ("basic", "both"):
         parts.append(sheet_pages([c.cards.basic_html(team=name) for c in ts.cards],
                                  "basic"))

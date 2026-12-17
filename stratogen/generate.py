@@ -676,6 +676,7 @@ def generate_advanced_batter_card(
     display = _batting_display_stats(stats)
     header = ratings.batter_header_lines(stats, position_ratings or [])
     profile = hit_profile(stats, catcher=_is_catcher(position_ratings))
+    profile["advanced_grounders"] = advanced_grounders(profile, league, "batter")
     sides = []
     for p in platoon.HANDS:
         card = layout_card(
@@ -762,6 +763,7 @@ def generate_advanced_pitcher_card(
     display = _pitching_display_stats(stats)
     header = ratings.pitcher_header_lines(stats, fielding_rating)
     profile = pitcher_hit_profile(stats, league)
+    profile["advanced_grounders"] = advanced_grounders(profile, league, "pitcher")
     sides = []
     for h in platoon.HANDS:
         card = layout_card(
@@ -1025,6 +1027,25 @@ def pitcher_hit_profile(stats: dict, league: dict) -> dict:
     return profile
 
 
+def advanced_grounders(profile: dict, league: dict, kind: str) -> dict:
+    """Share the groundball-A budget between the two advanced cards.
+
+    The official advanced sides have 148 / 290.3 pitcher groundball
+    chances at A and 266.8 / 1007.45 non-A batter chances at C.
+    Basic puts all ordinary DP grounders on the batter. Transfer the
+    league-average number to the pitcher, preserving the batter's GIDP
+    differences down to the floor at zero. X results stay separate.
+    """
+    pitcher_a = .51
+    if kind == "pitcher":
+        return {"A": pitcher_a, "B": .37, "C": .12}
+    pit = average_pitcher_chances(league)[OUT] * _OutFlavors._MIX["pitcher"][0]
+    bat = average_batter_chances(league)[OUT] * _OutFlavors._MIX["batter"][0]
+    moved = pitcher_a * max(0., pit) / bat if bat > 0 else 0.
+    a = max(0., profile["gb_a"] - moved)
+    return {"A": a, "B": (1 - a) * .735, "C": (1 - a) * .265}
+
+
 def _quota(weights: list[float], shares: dict[str, float],
            forced: dict[int, str] | None = None) -> list[str]:
     """Give each piece (a chance weight) one key of `shares` so that the
@@ -1137,6 +1158,8 @@ class _OutFlavors:
         return dict(zip(self._TYPES, self._MIX[self.kind]))
 
     def letters(self, out_type: str) -> dict[str, float] | None:
+        if out_type == "groundball" and "advanced_grounders" in self.profile:
+            return self.profile["advanced_grounders"]
         if out_type == "groundball" and self.kind == "batter":
             a = self.profile["gb_a"]
             return {"A": a, "B": 1.0 - a}

@@ -348,6 +348,7 @@ def _cell_splits(cell: dict) -> list[Split]:
 
 def _grid_card(side: Side, grid: dict, name: str) -> Card:
     columns: dict[int, dict[int, list[Split]]] = {}
+    markers = {}
     if not isinstance(grid.get("columns"), list):
         raise ValueError("expected a columns list")
     for col in grid["columns"]:
@@ -367,11 +368,16 @@ def _grid_card(side: Side, grid: dict, name: str) -> Card:
                 raise ValueError(f"column {number}: duplicate roll {roll}")
             try:
                 rows[roll] = _cell_splits(cell)
+                marks = cell.get("markers")
+                if marks:
+                    if not isinstance(marks, list) or not all(isinstance(m, str) for m in marks):
+                        raise ValueError("invalid markers list")
+                    markers[number, roll] = tuple(marks)
             except (AttributeError, TypeError, ValueError) as exc:
                 raise ValueError(f"column {number} roll {roll}: {exc}") from exc
     return Card(name=name.upper(), card_type=side.card_type,
                 team=side.player.get("team"), year=side.player.get("year"),
-                header_lines=[], stats={}, columns=columns)
+                header_lines=[], stats={}, columns=columns, markers=markers)
 
 
 def basic_card(card: Transcription) -> Card | None:
@@ -416,7 +422,7 @@ def _range_text(lo: int, hi: int) -> str:
     return f"{lo}" if lo == hi else f"{lo}-{hi}"
 
 
-def _cell_json(dice_sum: int, splits: list[Split]) -> dict:
+def _cell_json(dice_sum: int, splits: list[Split], markers=()) -> dict:
     outcomes = []
     for s in splits:
         result = s.text + (" plus injury" if s.injury else "")
@@ -427,7 +433,10 @@ def _cell_json(dice_sum: int, splits: list[Split]) -> dict:
     else:
         raw = " / ".join(f"{o['result']} {_range_text(*o['range'])}"
                          for o in outcomes)
-    return {"roll": dice_sum, "raw": raw, "outcomes": outcomes}
+    cell = {"roll": dice_sum, "raw": raw, "outcomes": outcomes}
+    if markers:
+        cell["markers"] = list(markers)
+    return cell
 
 
 def advanced_card_to_json(card: AdvancedCard) -> dict:
@@ -444,13 +453,16 @@ def advanced_card_to_json(card: AdvancedCard) -> dict:
     ratings: dict = {"headerLines": list(card.header_lines)}
     if batter:
         ratings["power"] = {f"vs{s.vs[0]}": s.power for s in card.sides}
+        if card.stealing_detail:
+            ratings["stealingDetail"] = card.stealing_detail
     grids = []
     for side in card.sides:
         grid = {"vs": side.vs, "percent": side.percent}
         if batter:
             grid["power"] = side.power
         grid["columns"] = [
-            {"col": col, "cells": [_cell_json(d, side.card.columns[col][d])
+            {"col": col, "cells": [_cell_json(d, side.card.columns[col][d],
+                                               side.card.markers.get((col, d)))
                                    for d in sorted(side.card.columns[col])]}
             for col in sorted(side.card.columns)]
         grids.append(grid)

@@ -1,11 +1,11 @@
 # Card notation seen in the transcriptions
 
 A catalogue of every symbol, suffix, and header token that appears in these
-JSON transcriptions, with what we know and what we don't. The JSON captures
-all of it verbatim; the generator currently *models* only the subset noted
-below. The rest is recorded so we can add support later (some of it will be
-explained by the Advanced Fielding Chart / Advanced Strategy Chart photos,
-to be transcribed separately).
+JSON transcriptions. The JSON captures the printed notation. The app
+can show [estimated marks and stealing details](../../../docs/CARD_DETAILS.md).
+These estimates are optional and never change an outcome. The
+[fielding and strategy reference](../../../docs/STRATEGY.md) describes
+the separate simulation model.
 
 ## Result resolution classes (well understood)
 - `A` / `B` / `C` after a batted ball — resolve on the strategy chart's
@@ -40,7 +40,7 @@ to be transcribed separately).
   singles, and their count is amplified for the share of Power-W hitters
   (see the README's *Advanced (platoon) cards*). Kept as `N-HR` on import.
 
-## Situational marker glyphs (inferred; recorded, not modeled)
+## Situational marker glyphs (estimated except for △)
 These print *before the roll number* on the advanced (6col) side. What the
 cells actually hold differs by glyph:
 - `△` upTriangle — the only glyph whose cells carry a normal result **plus**
@@ -58,7 +58,7 @@ cells actually hold differs by glyph:
 The exact trigger per glyph is **unconfirmed**; the alternate readings stay
 verbatim in the JSON.
 
-## Other cell marks (recorded, not modeled)
+## Other cell marks (estimated placement only)
 - `●` bullet — after some `strikeout` / `popout` results. Meaning unconfirmed
   (possibly "can't advance"/"sure out" flavor).
 - `?` questionMark — after a batted ball (`fly (rf) B?`). Unconfirmed
@@ -73,7 +73,7 @@ verbatim in the JSON.
 ## Header / rating tokens (mostly modeled)
 Modeled tokens are computed by `stratogen/advanced_ratings.py` (formulas,
 fits and agreement in its docstrings and the README's "Advanced-side
-ratings" section; not yet wired into card generation).
+ratings" section).
 - `e<NN>` (e.g. `e16`, `e0`) per fielding position — error rating (lower =
   surer hands). **Modeled.** It is an absolute rate: about NN errors per
   full season (154/162 games) at the position, so dead-ball fielders carry
@@ -86,26 +86,28 @@ ratings" section; not yet wired into card generation).
   invisible in box scores.
 - Catcher `c-3(0) e1,T-1-7(pb-4)` — `(0)` catcher arm (lower = stronger;
   **modeled** from caught-stealing %), `e1` error rating (**modeled**),
-  `pb-4` passed balls (**modeled**: ~1 point per 4 PB a season), `T-1-7`
-  throwing rating (**emitted but not grounded**: N rises with a weaker arm
-  on both cards, Posada arm 0 -> 7, Silvera +1 -> 9; meaning unconfirmed).
+  `pb-4` passed balls (**modeled**), `T-1-7`
+  throwing rating (from verified catcher throwing errors and steal
+  attempts where available, otherwise a rough arm estimate). The
+  passed-ball estimate uses a four-ball allowance per full season,
+  then one point per 3.5 passed balls.
 - `Power-N` / `Power-W` — N = can hit HRs off the pitcher card; W = those
   become singles. Per platoon group on the advanced side. **Modeled**:
   W below 1.35% HR/PA on the grid (capped at 1.35x the league rate in
-  low-HR eras), and whenever the N formula would clamp. Agrees with 22 of
-  the 26 labels here; a W grid carries all of the batter's homers itself.
+  low-HR eras), and whenever the N formula would clamp. Matches 48 of 52 labels
+  with qualifying historical splits; a W grid carries all of the batter's homers itself.
 - `bunting-A..E`, `hit & run-A..E` — bunt / hit-and-run ratings.
   **Modeled** (sacrifice-hit rate and strikeout rate vs the league).
 - `stealing-(X)` plus a detail like `*3/- (20-6)` — steal rating and its
   detail. The letter is modeled (`ratings.py`); the detail is **parsed**
-  (`parse_stealing_detail`) but not generated. Its meaning is unconfirmed:
+  (`parse_stealing_detail`) and optionally estimated. Its meaning is unconfirmed:
   the rolls before/after the slash look like jump rolls (`-` = none) and
   the parenthesized pair like d20 safe ranges, but Linz's two roll sets
   partition 2-12 and his 1-for-7 season prints 15 while Judge's 10-for-10
   prints 20. Not printed on the Henderson, Strawberry and Combs cards.
 - Pitcher: `hold ±N` (holding runners; negative = better, Pettitte -3) —
-  **emitted as a handedness prior only** (Lahman charges no steals to
-  pitchers). `wp-NN` (wild pitch) and `bk-N` (balk) — **modeled** (per
+  **estimated from steals and opportunities with runners aboard**,
+  with a handedness prior for unmatched seasons. `wp-NN` (wild pitch) and `bk-N` (balk) — **modeled** (per
   inning). `pitcher-N eNN` — range and error, **modeled**.
   `starter(N)`/`relief(N)` (endurance) — **modeled**. The `/N`, `/0`,
   `/3` after `relief(N)` on modern cards reads as a closer rating (N = no
@@ -113,12 +115,10 @@ ratings" section; not yet wired into card generation).
   — not modeled. Trailing `●` after the endurance tokens — unconfirmed,
   not modeled.
 - `%` per advanced grid (e.g. "24% AGAINST LEFT-HAND PITCHERS") — share of
-  plate appearances vs that handedness. **Modeled**: generated advanced
-  cards print it from the league's handedness shares (part-time righty
-  hitters platooned toward 50%; pitchers 0.91x the league's left-side
-  share). Mean error 3.6 points on the batters here, 4.0 on the official
-  pitchers. Also weights the two grids when scoring.
-- `HBP` on advanced batter grids — whole chances, 2 x HBP rate x 108, the
-  same on both grids, on edge rows (2/12, 3/11, 4/10). **Modeled** on
-  generated advanced batter grids (basic sides and pitcher grids carry
-  none, as here).
+  plate appearances vs that handedness. **Modeled** with Retrosheet
+  matchups verified against the season line, or a league estimate where
+  incompatible or unavailable. Also weights the two grids when scoring.
+- `HBP` on advanced batter grids uses whole chances on edge rows
+  (2/12, 3/11, 4/10). The generator fits the two integers together
+  to minimize season and matchup error. Basic cards and pitcher
+  grids carry none.

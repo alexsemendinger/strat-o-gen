@@ -86,7 +86,7 @@ def test_card_data_round_trip_schema(db):
 
 
 def test_catcher_throwing_warning_only_for_cards_with_estimated_rating(db):
-    catcher = service.make_cards(db, "posadjo01", 2003)
+    catcher = service.make_cards(db, "ramoswi01", 2010)
     assert "T-1-" in " ".join(catcher.advanced.header_lines)
     assert "throwing rating" in " ".join(catcher.advanced_warnings)
     assert "throwing rating" not in " ".join(catcher.warnings)

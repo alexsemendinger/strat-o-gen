@@ -16,6 +16,7 @@ from __future__ import annotations
 import html
 import math
 
+from .details import GLYPHS
 from .model import AdvancedCard, Card, HR, TRIPLE, DOUBLE, SINGLE, WALK, HBP, SO
 from .simulate import (
     actual_batting_rates, actual_pitching_rates, combined_rates,
@@ -40,6 +41,9 @@ CARD_CSS = """
 .som-ratings { font-size:0.93em; color:#333; }
 .som-adv-ratings { font-size:0.93em; color:#333; margin-top:0.15em; }
 .som-adv-ratings span { white-space:nowrap; margin-right:0.9em; display:inline-block; }
+.som-card .som-estimate { display:none; }
+.som-details .som-card .som-estimate { display:inline; font-weight:bold; }
+.som-details .som-card .som-underline { text-decoration:underline; }
 .som-card-label { display:flex; justify-content:space-between; gap:0.6em;
   padding:0.4em 0.8em; background:#e8e8e0; border-bottom:1px solid #999;
   font-size:0.93em; font-weight:bold; }
@@ -123,6 +127,7 @@ window.somFitCards = function (root) {
   var cards = (root || document).querySelectorAll('.som-card');
   for (var i = 0; i < cards.length; i++) {
     var card = cards[i], copy = card.cloneNode(true), fit = 1;
+    card.style.removeProperty('--som-fit');
     copy.style.removeProperty('--som-fit');
     probe.replaceChildren(copy);
     for (var step = 0; step < 8; step++) {
@@ -262,12 +267,17 @@ def stat_line(card: Card | AdvancedCard, season_stats: dict | None = None,
 
 # --- cards ----------------------------------------------------------------------
 
-def _split_html(split, show_range: bool) -> str:
+def _split_html(split, show_range: bool, marks=()) -> str:
     try:
         cls = "positive" if split.category in _POSITIVE else "negative"
     except ValueError:
         cls = "negative"
     text = html.escape(split.text)
+    if text and f"underline:{text[-1]}" in marks and text[-1] in "ABC":
+        text = text[:-1] + f'<span class="som-underline">{text[-1]}</span>'
+    suffix = "".join(GLYPHS[m] for m in marks if m in ("questionMark", "bullet"))
+    if suffix:
+        text += f'<span class="som-estimate">{suffix}</span>'
     if show_range:
         rng = f"{split.lo}" if split.lo == split.hi else f"{split.lo}&ndash;{split.hi}"
         return (f'<div class="som-roll-split"><span class="{cls}">{text}</span> '
@@ -284,12 +294,17 @@ def _grid_html(card: Card) -> list[str]:
         parts.append('<div class="som-column">')
         for dice in sorted(card.columns[col]):
             splits = card.columns[col][dice]
+            marks = card.markers.get((col, dice), ())
+            prefix = "".join(GLYPHS[m] for m in marks
+                             if m in ("diamond", "downTriangle", "upTriangle", "omega"))
+            if prefix:
+                prefix = f'<span class="som-estimate">{prefix}</span>'
+            label = f'<span class="dice">{prefix}{dice}-</span>'
             if len(splits) == 1:
-                inner = _split_html(splits[0], show_range=False)
-                parts.append(f'<div class="som-roll"><span class="dice">{dice}-</span>'
-                             f'{inner}</div>')
+                inner = _split_html(splits[0], show_range=False, marks=marks)
+                parts.append(f'<div class="som-roll">{label}{inner}</div>')
             else:
-                parts.append(f'<div class="som-roll"><span class="dice">{dice}-</span></div>')
+                parts.append(f'<div class="som-roll">{label}</div>')
                 for s in splits:
                     parts.append(_split_html(s, show_range=True))
             if splits and splits[0].injury:
@@ -378,8 +393,11 @@ def advanced_card_to_html(card: AdvancedCard, *, team: str | None = None) -> str
     parts.append(f'<div><span class="som-player-name">{html.escape(card.name)}</span>'
                  f'<span class="som-hand">{html.escape(hand)}</span></div>')
     if card.header_lines:
+        detail = (f'<span class="som-estimate"> {html.escape(card.stealing_detail)}</span>'
+                  if card.stealing_detail else "")
         parts.append('<div class="som-adv-ratings">'
-                     + "".join(f"<span>{html.escape(line)}</span>"
+                     + "".join("<span>" + html.escape(line)
+                               + (detail if line.startswith("stealing-") else "") + "</span>"
                                for line in card.header_lines)
                      + "</div>")
     parts.append("</div>")

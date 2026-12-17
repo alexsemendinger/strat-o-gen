@@ -89,6 +89,8 @@ class Card:
     stats: dict = field(default_factory=dict)  # printed season stat line
     # columns[col][dice_sum] -> list of Splits covering 1-20
     columns: dict[int, dict[int, list[Split]]] = field(default_factory=dict)
+    # Display-only marks, separate from the chance-bearing split text.
+    markers: dict[tuple[int, int], tuple[str, ...]] = field(default_factory=dict)
 
     @property
     def column_numbers(self) -> tuple[int, ...]:
@@ -176,6 +178,7 @@ class AdvancedCard:
     header_lines: list[str] = field(default_factory=list)
     stats: dict = field(default_factory=dict)
     sides: list[PlatoonSide] = field(default_factory=list)
+    stealing_detail: str | None = None
 
     def side(self, vs: str) -> PlatoonSide:
         for s in self.sides:

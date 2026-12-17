@@ -372,6 +372,8 @@ def render_advanced_card(card: AdvancedCard) -> str:
     title = f"{card.name}   {'bats' if batter else 'throws'} {card.hand}"
     sub = " ".join(str(x) for x in (card.year, card.team) if x)
     out = [f"{title}   {sub}" if sub else title, *card.header_lines]
+    if card.stealing_detail:
+        out.append("Estimated steal detail: " + card.stealing_detail)
     for side in card.sides:
         label = (f"vs {side.vs}   {side.percent}% of "
                  f"{'plate appearances' if batter else 'batters faced'}")
@@ -381,6 +383,8 @@ def render_advanced_card(card: AdvancedCard) -> str:
         cols = sorted(side.card.columns)
         cells = {c: {d: _cell_lines(side.card.columns[c][d])
                      for d in side.card.columns[c]} for c in cols}
+        for (col, roll), marks in side.card.markers.items():
+            cells[col][roll][0] = "[" + ",".join(marks) + "] " + cells[col][roll][0]
         width = max([len("Column 0")] + [
             len(line) for c in cols for lines in cells[c].values()
             for line in lines]) + 2
@@ -438,9 +442,12 @@ def parse_advanced_card(text: str) -> AdvancedCard:
     while i < len(lines) and lines[i].strip():
         header_lines.append(lines[i].strip())
         i += 1
+    detail = None
+    if header_lines and header_lines[-1].startswith("Estimated steal detail: "):
+        detail = header_lines.pop().split(": ", 1)[1]
     card = AdvancedCard(name=m["name"], card_type="batter" if batter else "pitcher",
                         hand=m["hand"], team=team, year=year,
-                        header_lines=header_lines)
+                        header_lines=header_lines, stealing_detail=detail)
     while i < len(lines):
         if not lines[i].strip():
             i += 1
@@ -454,6 +461,7 @@ def parse_advanced_card(text: str) -> AdvancedCard:
             raise ValueError(f"vs {side['vs']}: missing 'Column N' header")
         bounds = [pos for _c, pos in starts[1:]] + [None]
         columns: dict[int, dict[int, list[Split]]] = {c: {} for c, _ in starts}
+        markers = {}
         dice_sum = None
         i += 2
         while i < len(lines) and lines[i].strip():
@@ -465,10 +473,13 @@ def parse_advanced_card(text: str) -> AdvancedCard:
             for (col, start), end in zip(starts, bounds):
                 cell = line[start:end].strip()
                 if cell:
+                    if cell.startswith("[") and "] " in cell:
+                        codes, cell = cell[1:].split("] ", 1)
+                        markers[col, dice_sum] = tuple(codes.split(","))
                     columns[col].setdefault(dice_sum, []).append(_parse_cell_line(cell))
             i += 1
         grid = Card(name=card.name, card_type=card.card_type, team=team, year=year,
-                    header_lines=list(header_lines), columns=columns)
+                    header_lines=list(header_lines), columns=columns, markers=markers)
         card.sides.append(PlatoonSide(
             vs=side["vs"], share=int(side["pct"]) / 100.0, card=grid,
             power=side["power"]))
