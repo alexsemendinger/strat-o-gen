@@ -9,8 +9,8 @@ match the player's actual season rates.
 
 X-chart chances (pitcher cards only) resolve through the fielding chart, so
 their outcome depends on the defense, not the card. With league-average
-defense they yield roughly 4.9 singles per 30 chances (Bundy's analysis);
-everything else is an out or an error, and errors behave like outs for
+defense they yield roughly 4.1 singles per 30 chances in the reference cards.
+Everything else is an out or an error, and errors behave like outs for
 rate-stat purposes (batter reaches but gets no hit, pitcher is charged no
 hit). X_SINGLE_RATE captures this; see its comment for the check against
 the real pitcher cards.
@@ -165,7 +165,8 @@ def _pitching_batters_faced(stats: dict) -> tuple[float, bool]:
     tbf = stats.get("TBF") or 0
     if tbf:
         return tbf, False
-    return (round(stats.get("IP", 0) * 3) + stats.get("H", 0)
+    outs = stats.get("IPouts", round(stats.get("IP", 0) * 3))
+    return (outs + stats.get("H", 0)
             + stats.get("BB", 0) + (stats.get("HBP") or 0)), True
 
 
@@ -220,18 +221,21 @@ def pitcher_effective_pa(stats: dict, league: dict | None = None) -> float:
     up from stats['year'] / stats['league'] if present. Without a league
     the uncorrected BFP - IBB (or estimate - IBB) is returned.
     """
+    if stats.get("pitching_stints"):
+        return sum(pitcher_effective_pa(s) for s in stats["pitching_stints"])
     tbf, estimated = _pitching_batters_faced(stats)
     pa = tbf - (stats.get("IBB") or 0)
     missing = stats.get("missing") or ()
-    if not estimated and "SH" in stats and "SH" not in missing:
+    if not estimated and stats.get("SH") is not None and "SH" not in missing:
         return pa - (stats.get("SH") or 0)
     league = _resolve_league(stats, league)
     if not league or not league.get("PA_eff"):
         return pa
-    sums = _league_pitching_sums(league.get("year"), league.get("league"))
-    if not sums:
-        return pa
-    total = sums[1] if estimated else sums[0]
+    # Both totals must describe the same population. A small league can
+    # borrow its batting baseline from a pool of comparable leagues.
+    keys = league.get("pooled_from") or [(league.get("year"), league.get("league"))]
+    total = sum(sums[int(estimated)] for key in keys
+                if (sums := _league_pitching_sums(*key)) is not None)
     return pa * (league["PA_eff"] / total) if total > 0 else pa
 
 

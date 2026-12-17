@@ -454,3 +454,22 @@ def test_implied_line_matches_hits_and_ba_on_one_denominator():
     assert line["H"] == pytest.approx(stats["H"], abs=0.5)
     assert line["BA"] == pytest.approx(line["actual_BA"], abs=0.002)
     assert line["OBP"] <= line["actual_OBP"]   # his HBP aren't on the card
+
+
+@pytest.mark.parametrize("pid,year", [
+    ("atkinal01", 1884), ("bankhda01", 1947), ("sturdto01", 1961), ("sabatcc01", 2008),
+])
+def test_effective_batters_faced_add_across_leagues(pid, year):
+    """The generator and both honesty tables use the same denominator.
+    Includes 1947 Bankhead, with SH recorded for only one stint."""
+    from stratogen.simulate import pitcher_effective_pa
+    from stratogen.lahman import default_db
+    db = default_db()
+    stats = db.pitching_season(pid, year)
+    expected = sum(pitcher_effective_pa(db.pitching_season(pid, year, team))
+                   for team in set(stats["team_ids"]))
+    assert expected <= stats["TBF"]
+    assert pitcher_effective_pa(stats) == pytest.approx(expected)
+    assert pitcher_effective_pa(stats, db.season_league(stats)) == pytest.approx(expected)
+    if year == 1961:
+        assert expected == pytest.approx(673.77, abs=.01)

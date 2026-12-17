@@ -15,7 +15,9 @@ cf-2/rf-1 vs cf-3/rf-2), so +/-1 is partly noise in the truth itself.
 """
 
 import json
+from collections import defaultdict
 from pathlib import Path
+from statistics import mean
 
 import pytest
 
@@ -23,7 +25,7 @@ from stratogen import fielding
 from stratogen.fielding import (
     peer_league_sets, position_ratings, rate_position, unrecorded_positions,
 )
-from stratogen.lahman import default_db
+from stratogen.lahman import LahmanDB, default_db
 
 db = default_db()
 
@@ -119,28 +121,82 @@ def test_rating_within_one_of_official(pid, year, pos, official):
 
 
 def test_calibration_quality_overall():
-    """At least half the official ratings must be matched exactly."""
+    """Twelve of the 19 plain-text fixture ratings match exactly."""
     exact = sum(1 for pid, year, pos, official in GROUND_TRUTH
                 if rate_position(db, pid, year, pos) == official)
-    assert exact >= len(GROUND_TRUTH) // 2, f"only {exact}/{len(GROUND_TRUTH)} exact"
+    assert exact >= 12, f"only {exact}/{len(GROUND_TRUTH)} exact"
 
 
-# Agreement on every printed rating (README "Known limitations"). Before the
-# league-aware pools and innings-based pitcher range: fixtures 10/19 exact
-# (19 within one), JSON basic sides 12/34 (28), advanced sides 10/34 (28),
-# pitchers 3/10 (10); on the first 19 JSON cards the current fit scored
-# 18/34 (31) and 16/34 (31). Off by two: Carey 3B (2 vs 4: a 40-game
-# rookie season), Judge RF (1 vs 3: a reputation rating, he played CF in
-# 2024), LeMahieu 2B (1 vs 3: Gold Glove-calibre, box scores show average
-# range), Virdon CF (printed 1 in nine of eleven seasons, a Gold Glove
-# glove the range factor reads as average), Adcock 1B and Conor Jackson
-# LF (printed 4), relievers printed 4 on average box scores (Mingori
-# 1973, Reed 2017). Re-fitting the outfield weights or the pitchers'
-# shift on the larger corpus didn't beat the current fit per player.
-def test_json_card_agreement():
-    assert _agreement(JSON_TRUTH) >= (27, 50)            # of 61
-    assert _agreement(JSON_ADVANCED_TRUTH) >= (23, 50)   # of 62
-    assert _agreement(ALL_BASIC) >= (37, 69)             # of 80
+@pytest.mark.parametrize("ratings,minimum_exact,minimum_close", [
+    (JSON_TRUTH, 31, 54),            # 61 ratings
+    (JSON_ADVANCED_TRUTH, 27, 54),   # 62
+    (ALL_BASIC, 43, 73),             # 80
+])
+def test_json_card_agreement(ratings, minimum_exact, minimum_close):
+    """Before the role and award adjustments, 37/80 basic and 23/62
+    advanced matched exactly. Remaining misses include Judge RF, Carey
+    3B and Virdon CF in seasons before his 1962 Gold Glove.
+    """
+    exact, close = _agreement(ratings)
+    assert exact >= minimum_exact
+    assert close >= minimum_close
+
+
+def test_range_adjustments_hold_out_whole_players(monkeypatch):
+    """34 position players, averaging all of each player's positions,
+    seasons and sides before combining players. MAE 0.581 → 0.522,
+    0.537 with both parameters selected anew in each held-out fold.
+    The cameo adjustment helps Carter, Murray and Linz, the award
+    adjustment helps LeMahieu and Virdon. Evidence is still sparse.
+    """
+    default = fielding._CAMEO_GAMES, fielding._GLOVE_SEASONS
+    losses = {}
+    for games in (0, 5, 10, 15, 30):
+        for seasons in (0, 1, 3, 5):
+            monkeypatch.setattr(fielding, "_CAMEO_GAMES", games)
+            monkeypatch.setattr(fielding, "_GLOVE_SEASONS", seasons)
+            errors = defaultdict(list)
+            for pid, year, pos, official in ALL_BASIC + JSON_ADVANCED_TRUTH:
+                if pos != "P":
+                    errors[pid].append(abs(rate_position(db, pid, year, pos) - official))
+            losses[games, seasons] = {pid: mean(err) for pid, err in errors.items()}
+
+    def loss(model, exclude=None):
+        return mean(e for pid, e in losses[model].items() if pid != exclude)
+
+    assert len(losses[default]) >= 34
+    assert loss(default) <= 0.523
+    assert loss(default) < loss((0, default[1]))
+    assert loss(default) < loss((default[0], 0))
+    held_out = []
+    for pid in losses[default]:
+        # In a tie, iteration order favors shorter windows, including off.
+        best = min(losses, key=lambda model: loss(model, exclude=pid))
+        held_out.append(losses[best][pid])
+    assert mean(held_out) <= 0.537
+    assert mean(held_out) < loss((0, 0))
+
+
+def test_gold_glove_has_a_position_and_no_lookahead():
+    assert db.gold_glove_position("virdobi01", 1962) == "OF"
+    assert not fielding._recent_glove(db, "virdobi01", 1961, "CF")
+    assert fielding._recent_glove(db, "virdobi01", 1962, "CF")
+    assert not fielding._recent_glove(db, "virdobi01", 1962, "RF")
+    assert not fielding._recent_glove(db, "virdobi01", 1967, "CF")
+    assert rate_position(db, "lemahdj01", 2021, "2B") == 2
+    assert not fielding._recent_glove(db, "lemahdj01", 2021, "3B")
+
+
+def test_awards_table_is_optional_and_can_include_other_awards(tmp_path):
+    assert LahmanDB(tmp_path).gold_glove_position("fake", 2020) is None
+    (tmp_path / "AwardsPlayers.csv").write_text(
+        "playerID,awardID,yearID,notes\n"
+        "fake,Gold Glove,2020,SS\n"
+        "fake,Silver Slugger,2020,3B\n"
+        "fake,Gold Glove,2021,UT\n", encoding="utf-8")
+    local = LahmanDB(tmp_path)
+    assert local.gold_glove_position("fake", 2020) == "SS"
+    assert not fielding._recent_glove(local, "fake", 2021, "3B")
 
 
 def test_pitcher_agreement_and_leave_one_out(monkeypatch):
@@ -150,7 +206,8 @@ def test_pitcher_agreement_and_leave_one_out(monkeypatch):
     15/17 within one; leave-one-out (shift refitted on the other 16 from
     -0.8..+0.4) 10/17 exact, 15/17 within one: -0.4 is still the best
     shift. Mingori 1973 and Reed 2017 (relievers printed 4) miss by two."""
-    assert _agreement(PITCHER_TRUTH) >= (10, 15)
+    exact, within = _agreement(PITCHER_TRUTH)
+    assert exact >= 10 and within >= 15
     shifts = [s / 10 for s in range(-8, 5)]
 
     def thresholds(shift):
@@ -171,7 +228,7 @@ def test_pitcher_agreement_and_leave_one_out(monkeypatch):
         best = max(shifts, key=fit)
         exact += preds[best][i] == official
         within += abs(preds[best][i] - official) <= 1
-    assert (exact, within) >= (10, 15)
+    assert exact >= 10 and within >= 15
 
 
 def test_known_outlier_documented():
@@ -239,11 +296,12 @@ def test_no_data_returns_none():
     assert rate_position(db, "mayswi01", 1965, "C") is None
 
 
-def test_small_sample_cannot_be_extreme():
-    """A handful of games shrinks toward average: never 1 or 5."""
-    # Murray played 22 games in LF as a rookie DH — must be 2-4.
-    got = rate_position(db, "murraed02", 1977, "LF")
-    assert got in (2, 3, 4)
+def test_cameo_depends_on_the_role():
+    """Murray played three LF games as a rookie first baseman. Dawson's
+    three RF games came alongside a full season in center.
+    """
+    assert rate_position(db, "murraed02", 1977, "LF") == 4
+    assert rate_position(db, "dawsoan01", 1977, "RF") == 3
 
 
 # --- pitchers: range per nine innings, not per game ---------------------------

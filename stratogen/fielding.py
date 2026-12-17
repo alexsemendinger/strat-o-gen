@@ -19,10 +19,13 @@ average — a 20-game cameo can't earn a 1 or a 5.
 * Stats a season didn't record (PO/A/E for 1925 NNL/ECL) are skipped,
   not read as zeros; with nothing recorded the rating comes from the two
   prior seasons, else the neutral 3 (see unrecorded_positions).
+* Allow for an unfamiliar defensive role and for recent Gold Gloves at
+  the specific position. Both adjustments are checked holding out entire
+  players in tests/test_fielding.py.
 
 The z -> 1-5 mapping and the blend weights are calibrated against every
 range rating printed on the real cards: the 14 plain-text fixtures and
-both sides of the 23 dated JSON transcriptions (tests/test_fielding.py
+both sides of the dated JSON transcriptions (tests/test_fielding.py
 reports the agreement, including leave-one-out). Expect occasional ±1
 disagreement with official cards: single-season fielding stats are noisy
 and biased by team context (strikeout staffs depress range factors, parks
@@ -78,6 +81,8 @@ _CORNERS = ("LF", "CF", "RF")
 # Current season counts fully; the two prior seasons lend stability the way
 # official raters lean on reputation (a 3-error month doesn't make a butcher).
 _RECENCY = (1.0, 0.7, 0.45)
+_CAMEO_GAMES = 15
+_GLOVE_SEASONS = 5
 
 
 def _weight(stats: dict, pos: str) -> float:
@@ -230,6 +235,46 @@ def _season_z(db: LahmanDB, player_id: str, year: int,
     return z_total / w_total, _weight(stats, pos)
 
 
+def _recent_glove(db: LahmanDB, pid: str, year: int, pos: str) -> bool:
+    """Credit a Gold Glove only at the position it recognizes.
+
+    Some years list all outfield winners simply as OF, and a few specify a
+    spot the winner didn't play. In either case use his busiest outfield
+    spot *that year*. A utility award doesn't identify a position.
+    """
+    for season in range(year, year - _GLOVE_SEASONS, -1):
+        award = db.gold_glove_position(pid, season)
+        if award in _CORNERS + ("OF",):
+            spots = [s for s, g in db.positions(pid, season) if s in _CORNERS and g]
+            if spots and award not in spots:
+                award = spots[0]
+        if award == pos:
+            return True
+    return False
+
+
+def _role(pos: str) -> str:
+    """Related positions share experience with fielding similar balls."""
+    if pos in _CORNERS:
+        return "OF"
+    if pos in ("2B", "3B", "SS"):
+        return "IF"
+    return pos  # first base, catcher and pitcher are distinct jobs
+
+
+def _unfamiliar_role(db: LahmanDB, pid: str, year: int, pos: str) -> bool:
+    """Few appearances here but substantial experience in another role."""
+    games: dict[str, int] = {}
+    for offset in range(len(_RECENCY)):
+        lines = db.fielding_by_position(pid, year - offset)
+        for spot, stats in lines.items():
+            if spot in _CORNERS and (lines.get("OF") or {}).get("G"):
+                continue  # use the combined games, counting a midgame switch once
+            role = _role(spot)
+            games[role] = games.get(role, 0) + (stats.get("G") or 0)
+    return games.get(_role(pos), 0) < _CAMEO_GAMES <= max(games.values(), default=0)
+
+
 def rate_position(db: LahmanDB, player_id: str, year: int, pos: str) -> int | None:
     """Rating 1-5 at a position, or None if the player didn't play it.
 
@@ -256,11 +301,16 @@ def rate_position(db: LahmanDB, player_id: str, year: int, pos: str) -> int | No
     z = z_sum / w_sum
     shrink = _SHRINK_GAMES_P if pos == "P" else _SHRINK_GAMES
     z *= w_sum / (w_sum + shrink)
-    for rating, threshold in enumerate(
-            _THRESHOLDS_P if pos == "P" else _THRESHOLDS, start=1):
-        if z >= threshold:
-            return rating
-    return 5
+    thresholds = _THRESHOLDS_P if pos == "P" else _THRESHOLDS
+    rating = 1 + sum(z < t for t in thresholds)
+    if pos != "P":
+        if w_sum < _CAMEO_GAMES and _unfamiliar_role(db, player_id, year, pos):
+            return 4
+        # A recent award can nudge a noisy rating up one grade. The top
+        # grade still requires the player's own statistics to support it.
+        if rating > 2 and _recent_glove(db, player_id, year, pos):
+            rating -= 1
+    return rating
 
 
 def unrecorded_positions(db: LahmanDB, player_id: str, year: int) -> list[str]:

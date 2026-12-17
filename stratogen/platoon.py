@@ -9,8 +9,9 @@ identity holds per matchup:
 
     side_chances = (2 * player_rate_in_matchup - league_rate_in_matchup) * 108
 
-Lahman has no platoon split data, so this module supplies what a split
-needs from league-level facts:
+The app uses individual Retrosheet splits where they agree with Lahman
+(see splits.py). This module supplies the league baseline for both grids
+and estimates the split when those records are missing:
 
 1. Matchup factors (SAME_HAND_RATIO): how a same-handed matchup changes
    each outcome relative to an opposite-handed one, per batter hand —
@@ -18,11 +19,10 @@ needs from league-level facts:
    individual's split is mostly noise (individual splits regress toward
    the league norm with ~1000 PA vs LHP for lefty hitters and ~2200 for
    righties), so the league-average split for the player's hand is the
-   principled estimate. The official cards encode actual splits (Carey
-   1953 carries 2 walk chances vs LHP and 19 vs RHP); cards made without
-   split data print identical grids, as the four unofficial cards do.
-   Switch hitters always bat opposite-handed, so they have no individual
-   split; their grids differ only through the opposing average cards.
+   fallback estimate. The official cards encode actual splits (Carey
+   1953 carries 2 walk chances vs LHP and 19 vs RHP). The league model
+   assumes switch hitters bat opposite-handed, so their estimated grids
+   differ only through the opposing average cards.
 2. Matchup frequencies per league-year from Lahman handedness (share of
    batters faced by lefty pitchers, share of PA by L/R/switch hitters).
    Matchup league rates are the league rates scaled by the factors and
@@ -40,6 +40,7 @@ import weakref
 from dataclasses import dataclass
 
 from .model import HR, TRIPLE, DOUBLE, SINGLE, WALK, HBP, SO, OUT
+from . import splits
 
 PLATOON_CATEGORIES = (HR, TRIPLE, DOUBLE, SINGLE, WALK, SO, HBP)
 HIT_CATEGORIES = (HR, TRIPLE, DOUBLE, SINGLE)
@@ -388,13 +389,19 @@ def build_context(league: dict, handedness: dict | None = None,
 
 def batter_sides(bats: str | None, pa: float, hr_rate: float,
                  ctx: PlatoonContext, start_rate: float | None = None,
+                 observed: splits.Splits | None = None,
                  ) -> dict[str, tuple[float, float, str]]:
     """{pitcher hand: (share, side HR rate, power)} for a batter, exactly
     as the advanced generator computes them."""
-    s_l = printed_share(batter_lhp_share(bats, pa, ctx, start_rate))
+    s_l = observed.share if observed else printed_share(
+        batter_lhp_share(bats, pa, ctx, start_rate))
+    if pa < splits.MIN_PA:
+        hr_rate = (hr_rate * pa + (splits.MIN_PA - pa) * ctx.league_rates[HR]) / splits.MIN_PA
     shares = {"L": s_l, "R": 1.0 - s_l}
     factors = {p: {HR: matchup_factor(HR, p, bats)} for p in HANDS}
     side = split_rates({HR: hr_rate}, factors, shares)
+    if observed:
+        side = observed.rates({HR: hr_rate}, side, 1.0)
     out = {}
     for p in HANDS:
         r = side[p][HR]
@@ -409,11 +416,14 @@ def _weak_shares(ctx: PlatoonContext, batter_lines) -> dict[tuple[str, str], flo
     league)."""
     pa = {(p, h): 0.0 for p in HANDS for h in HANDS}
     weak = dict(pa)
-    for bats, pa_lg, pa_season, hr, start_rate in batter_lines:
+    for bats, pa_lg, pa_season, hr, start_rate, *pid in batter_lines:
         if pa_season <= 0:
             continue
+        observed = splits.lookup(pid[0], ctx.year, "batter") if pid else None
+        if observed and (observed.pa != pa_season or observed.left.hr + observed.right.hr != hr):
+            observed = None
         for p, (share, _r, power) in batter_sides(
-                bats, pa_season, hr / pa_season, ctx, start_rate).items():
+                bats, pa_season, hr / pa_season, ctx, start_rate, observed).items():
             cell = (p, effective_hand(bats, p))
             pa[cell] += pa_lg * share
             if power == "W":
@@ -425,25 +435,26 @@ _CACHE: "weakref.WeakKeyDictionary" = weakref.WeakKeyDictionary()
 _CACHE_LOCK = threading.Lock()
 
 
-def league_context(league: dict, db=None) -> PlatoonContext:
+def league_context(league: dict, db=None, *, historical=False) -> PlatoonContext:
     """PlatoonContext for a league dict from LahmanDB.league_batting,
     cached per database and league-year. Falls back to typical shares
-    (with a warning) when the database has no handedness for it."""
+    (with a warning) when the database has no handedness for it.
+    historical=True uses verified individual splits where available
+    when calculating the league's mix of Power-N and Power-W hitters."""
     from .lahman import default_db
     db = db or default_db()
     # A traded player's blended baseline (LahmanDB.season_league) is its own
     # context: its rates differ from the primary league's.
     blend = league.get("blend")
-    key = (league.get("year"), league.get("league"),
-           tuple(sorted(blend.items())) if blend else None)
+    year, lg = league.get("year"), league.get("league")
+    key = (year, lg, tuple(sorted(blend.items())) if blend else None, historical)
     with _CACHE_LOCK:
         cached = _CACHE.get(db, {}).get(key)
     if cached is not None:
         return cached
-    year, lg, _blend = key
     try:
         hands = db.league_handedness(year, lg)
-        lines = db.league_batter_lines(year, lg)
+        lines = db.league_batter_lines(year, lg, include_id=historical)
     except (KeyError, TypeError):
         hands, lines = None, None
     try:

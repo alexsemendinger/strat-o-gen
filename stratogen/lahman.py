@@ -115,14 +115,14 @@ def _pa_eff(values: tuple) -> int:
 
 
 _BFP_I, _OUTS_I = _PIT_IDX["BFP"], _PIT_IDX["IPouts"]
-_EST_I = tuple(_PIT_IDX[k] for k in ("IPouts", "H", "BB"))
+_EST_I = tuple(_PIT_IDX[k] for k in ("IPouts", "H", "BB", "HBP"))
 _HBP_I, _PIBB_I = _PIT_IDX["HBP"], _PIT_IDX["IBB"]
 
 
 def _batters_faced(values: tuple) -> int:
     """Batters faced from a compact pitching tuple: BFP when recorded,
     else estimated the way the card generator does (3 per inning + hits
-    + walks)."""
+    + walks + hit batsmen)."""
     return values[_BFP_I] or sum(values[i] or 0 for i in _EST_I)
 
 
@@ -298,6 +298,7 @@ class LahmanDB:
         self._season_pitchers: dict[int, dict[str, int]] | None = None
         # (pid, year) -> {pos: (values tuple, lg)}
         self._fielding: dict | None = None
+        self._gold_gloves: dict[tuple[str, int], str] | None = None
         # (year, pos) -> [(lg, values tuple)]
         self._fielding_peer_pool: dict[tuple[int, str], list] = {}
         self._fielding_peers_cache: dict[tuple, list[dict]] = {}
@@ -476,8 +477,7 @@ class LahmanDB:
                 team = intern(row[2])
                 lg = intern(row[3] or "?")
                 values = list(map(_int_or_none, row[4:]))
-                est = (sum(values[i] or 0 for i in _EST_I)
-                       + (values[_HBP_I] or 0))
+                est = sum(values[i] or 0 for i in _EST_I)
                 values[_BFP_I] = _plausible_bfp(values[_BFP_I], est)
                 values = tuple(values)
                 table[(pid, year)].append((team, lg, values))
@@ -848,6 +848,16 @@ class LahmanDB:
             stats["ERA"] = round(stats["ER"] * 27.0 / outs, 2)
         else:   # runs without an out recorded: an infinite ERA
             stats["ERA"] = None if stats["ER"] else 0.0
+        if len(stints) > 1 and {"SH", "TBF"} & (missing | partial):
+            # Preserve the denominator inputs for each stint. A blended
+            # league's PA total cannot be divided by one league's BF,
+            # and some trades cross the boundary of SH/BFP coverage.
+            stats["pitching_stints"] = [
+                {"year": year, "league": lg, "TBF": line[_BFP_I],
+                 "IPouts": line[_OUTS_I] or 0, "H": line[_PIT_IDX["H"]] or 0,
+                 "BB": line[_PIT_IDX["BB"]] or 0, "IBB": line[_PIBB_I] or 0,
+                 "HBP": line[_HBP_I] or 0, "SH": line[_PIT_IDX["SH"]]}
+                for _, lg, line in stints]
         return self._finish_season(stats, missing, partial, stints,
                                    _batters_faced, _PIT_IDX["G"], player_id, year)
 
@@ -864,6 +874,7 @@ class LahmanDB:
         names = [self._team_names.get((year, s[0]), s[0]) for s in stints]
         stats["year"] = year
         stats["league"] = primary or "?"
+        stats["team_league"] = stints[-1][1] or "?"
         stats["league_weights"] = weights
         stats["team_ids"] = [s[0] for s in stints]
         stats["team"] = names[-1]       # the final team, as cards print it
@@ -878,6 +889,24 @@ class LahmanDB:
         return stats
 
     # --- fielding -----------------------------------------------------------
+
+    def gold_glove_position(self, player_id: str, year: int) -> str | None:
+        """Position named in a Gold Glove award, including OF and UT.
+
+        AwardsPlayers is optional. Its notes column supplies the position.
+        The bundled file has just Gold Gloves, a full release works too.
+        """
+        if self._gold_gloves is None:
+            with self._lock:
+                if self._gold_gloves is None:
+                    gloves = {}
+                    if self.table_path("AwardsPlayers") is not None:
+                        cols = ["playerID", "yearID", "awardID", "notes"]
+                        for pid, y, award, pos in self._read("AwardsPlayers", cols):
+                            if award == "Gold Glove" and pos.strip() and y.isdigit():
+                                gloves[pid, int(y)] = pos.strip().upper()
+                    self._gold_gloves = gloves
+        return self._gold_gloves.get((player_id, year))
 
     def fielding_by_position(self, player_id: str, year: int) -> dict[str, dict]:
         """{position: fielding stats} for the season ('OF' combined plus
@@ -1114,10 +1143,10 @@ class LahmanDB:
         return {"pitchers": pitchers, "pitcher_coverage": pcov,
                 "batters": batters, "batter_coverage": bcov}
 
-    def league_batter_lines(self, year: int, league: str,
-                            ) -> list[tuple[str, int, int, int, float | None]]:
+    def league_batter_lines(self, year: int, league: str, *, include_id=False) -> list[tuple]:
         """Every batter who appeared in a (year, league), as compact
         (bats, PA in this league, season PA, season HR, start rate) tuples.
+        Append player_id when matching the season to historical splits.
 
         Season PA/HR sum all of the player's stints that year (what his
         card is built from); PA in this league weights him in league
@@ -1136,8 +1165,8 @@ class LahmanDB:
             season_pa = sum(_pa_eff(v) for _t, _lg, v in stints)
             season_hr = sum(v[hr_i] or 0 for _t, _lg, v in stints)
             bats = self._people.get(pid, {}).get("bats", "?")
-            out.append((bats, in_lg, season_pa, season_hr,
-                        self.start_rate(pid, y)))
+            line = (bats, in_lg, season_pa, season_hr, self.start_rate(pid, y))
+            out.append(line + (pid,) if include_id else line)
         return out
 
     # --- league averages ---------------------------------------------------
@@ -1346,12 +1375,8 @@ class LahmanDB:
     @staticmethod
     def _season_pitch_bf(stints: list) -> int:
         """Batters faced minus IBB, the way pitching rates count them
-        (BFP, or 3 per inning + hits + walks where BFP wasn't kept)."""
-        bfp = sum(s[2][_PIT_IDX["BFP"]] or 0 for s in stints)
-        if not bfp:
-            bfp = sum((s[2][_PIT_IDX["IPouts"]] or 0) + (s[2][_PIT_IDX["H"]] or 0)
-                      + (s[2][_PIT_IDX["BB"]] or 0) for s in stints)
-        return bfp - sum(s[2][_PIT_IDX["IBB"]] or 0 for s in stints)
+        (estimate each unrecorded stint separately)."""
+        return sum(_batters_faced(s[2]) - (s[2][_PIBB_I] or 0) for s in stints)
 
     def _career_table(self) -> dict:
         """pid -> [PA, BF, batting G, pitching G, playable batting years,

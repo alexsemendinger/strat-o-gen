@@ -7,7 +7,7 @@ and catcher arms (`cf-1(+2)`, `c-3(0)`), catcher throwing / passed-ball
 ratings (`T-1-7(pb-4)`), bunting and hit-and-run letters, and for pitchers
 error, hold, wild-pitch, balk, bunting and endurance ratings. Official
 formulas are proprietary; everything here is reconstructed from the
-Lahman data and fitted against the transcribed cards in
+Lahman and Retrosheet data and fitted against the transcribed cards in
 data/real_cards/transcriptions/ (official cards only; the four unofficial
 dead-ball pitchers are weak evidence, the HOF composite Sewell and the
 undated McDaniel are excluded).
@@ -26,14 +26,13 @@ What the cards revealed, in one line each (details in each docstring):
   separates every official card. Bunting tracks sacrifice hits relative to
   the league, with a pseudo-count so a single bunt can't make a bunter.
 * Pitcher wp/bk scale with wild pitches and balks per inning.
-* Outfield arms only loosely follow assists (lower = stronger arm): strong
-  arms deter runners instead of collecting assists, so the scale is
-  anchored on the season's population of regulars rather than fitted to
-  the six printed arms.
+* Outfield arms (lower = stronger arm) combine up to three seasons of
+  assists against each year's regulars. A reputation can deter runners
+  and leave a strong thrower with few assists in any one season.
 
-Ratings without a Lahman basis (pitcher hold — no stolen bases are charged
-to pitchers in the data; the catcher T-rating; the closer suffix) are
-reasoned priors, flagged as such in their docstrings and in the README.
+Pitcher hold falls back to a handedness prior when Retrosheet has no
+matching record. The catcher T-rating and closer suffix remain weakly
+grounded, as described below.
 
 Entry points: `advanced_batter_ratings` / `advanced_batter_header_lines`
 and `advanced_pitcher_ratings` / `advanced_pitcher_header_lines`.
@@ -47,6 +46,7 @@ import threading
 import weakref
 
 from . import fielding as _fielding
+from . import pitcher_usage
 from . import ratings as _ratings
 from .lahman import LahmanDB
 
@@ -334,18 +334,21 @@ def _pitcher_league_error_rate(db: LahmanDB, year: int) -> float:
 
 # --- arms, catcher detail ----------------------------------------------------
 
-# Outfield arm: arm = round(-ARM_SLOPE x z), z = standardized log assist
-# ratio among the season's regular outfielders.
+# Outfield arm: combine the standardized log assist ratios of recent seasons.
 ARM_SLOPE = 1.75
+ARM_SEASONS = 3
 ARM_PSEUDO_ASSISTS = 2.0     # shrinkage toward the league rate
 ARM_RANGE = (-6, 5)
 
 
-def _outfield_spots(db: LahmanDB, year: int) -> tuple[str, ...]:
-    """LF/CF/RF when the season has the splits (1891+), else OF."""
-    if any(db.fielding_peers(year, p) for p in _OF_CORNERS):
-        return _OF_CORNERS
-    return ("OF",)
+def _outfield_lines(db: LahmanDB, pid: str, year: int) -> dict[str, dict]:
+    """Use a season's splits when available, else its combined OF line."""
+    all_lines = db.fielding_by_position(pid, year)
+    lines = {p: all_lines[p] for p in _OF_CORNERS
+             if (all_lines.get(p) or {}).get("G")}
+    if not lines and (all_lines.get("OF") or {}).get("G"):
+        lines = {"OF": all_lines["OF"]}
+    return lines
 
 
 def _assists_vs_expected(db: LahmanDB, year: int,
@@ -354,8 +357,10 @@ def _assists_vs_expected(db: LahmanDB, year: int,
     spot's games at that spot's league assist rate."""
     actual = expected = 0.0
     for pos, stats in lines.items():
+        if stats.get("A") is None:  # an unrecorded assist count isn't a zero
+            continue
         norms = _peer_norms(db, year, pos)
-        actual += stats.get("A", 0) or 0
+        actual += stats["A"]
         expected += _games_eq(stats, norms["tc_per_game"]) * norms["a_rate"]
     return actual, expected
 
@@ -364,17 +369,20 @@ def _log_assist_ratio(actual: float, expected: float) -> float:
     return math.log((actual + ARM_PSEUDO_ASSISTS) / (expected + ARM_PSEUDO_ASSISTS))
 
 
-def _arm_population(db: LahmanDB, year: int) -> tuple[float, float]:
+def _arm_population(db: LahmanDB, year: int, split: bool) -> tuple[float, float]:
     """(mean, sd) of the log assist ratio among the season's regular
     outfielders: at each spot, those with 60%+ of the busiest fielder's
     games there, each against that spot's assist rate."""
     cache = _cache(db, "arms")
-    if year in cache:
-        return cache[year]
+    key = year, split
+    if key in cache:
+        return cache[key]
     xs = []
-    for pos in _outfield_spots(db, year):
+    # In some seasons only *other* leagues have outfield splits.
+    for pos in (_OF_CORNERS if split else ("OF",)):
         peers = [p for p in db.fielding_peers(year, pos)
-                 if (p.get("G") or 0) >= _fielding.MIN_PEER_GAMES]
+                 if (p.get("G") or 0) >= _fielding.MIN_PEER_GAMES
+                 and p.get("A") is not None]
         if not peers:
             continue
         max_g = max(p["G"] for p in peers)
@@ -386,47 +394,43 @@ def _arm_population(db: LahmanDB, year: int) -> tuple[float, float]:
         mean = sum(xs) / len(xs)
         sd = (sum((x - mean) ** 2 for x in xs) / len(xs)) ** 0.5
         result = (mean, sd)
-    cache[year] = result
+    cache[key] = result
     return result
 
 
 def outfield_arm(db: LahmanDB, player_id: str, year: int) -> int | None:
     """Outfield arm rating (the `(+2)` in `cf-1(+2)`); lower = stronger.
 
-    Inputs: the player's combined-outfield assists and full games, the
-    season's league outfield assists per game, and the spread of that
-    ratio among the season's regular outfielders. Formula: x = ln((A + 2)
-    / (expected A + 2)) — 2 pseudo-assists at the league rate, so a
-    cameo drifts to average — z = (x - regulars' mean) / regulars' sd,
-    arm = round(-1.75 x z), clamped to -6..+5. By construction the median
-    regular is 0, most regulars fall in -3..+3 and about 1% reach the
-    extremes. Each spot is compared with its own league rate (a right
-    fielder with right fielders).
+    For each season, compare assists to expected assists E (full games
+    at each spot times that spot's assist rate). Standardize the log
+    ratio ln((A + 2) / (E + 2)) against the same year's regulars. Pool
+    the z-scores using Stouffer's weighted sum with weights sqrt(E),
+    so longer stints contribute more and repeated above-average seasons
+    count as stronger evidence than one. This is a rating scale only:
+    successive seasons are correlated, so it isn't a significance test.
 
-    Fitted on 6 official arms (Henderson +2, Judge -4, Strawberry -2,
-    Linz +2, Combs +3, Benintendi 0): only the slope, chosen under the
-    constraint that the population of regulars stays centered with at
-    most 10% at the extremes. (Unconstrained fits to these six reach 5/6
-    within one but rate a third of all regulars -6: all four regulars'
-    cards sit below the median in assists yet carry average-to-strong
-    arms.) Agreement: 2/6 exact, 4/6 within one; Judge (0 vs -4) and
-    Strawberry (+1 vs -2) have strong arms that deterred runners rather
-    than collecting assists, which box scores can't see.
-    Leave-one-out: 1/6 exact, 4/6 within one. The weakest-grounded
-    measured rating here.
+    Keep the original six-card slope. The three-season window beats one
+    or five in every player-held-out fold (tests/test_outfield_arm.py).
+    Arms without any usable observations default to neutral.
     """
-    all_lines = db.fielding_by_position(player_id, year)
-    lines = {p: all_lines[p] for p in _OF_CORNERS
-             if (all_lines.get(p) or {}).get("G")}
-    if not lines and (all_lines.get("OF") or {}).get("G"):
-        lines = {"OF": all_lines["OF"]}
-    if not lines:
-        return None
-    mean, sd = _arm_population(db, year)
-    if sd <= 1e-9:
+    weighted_z = exposure = 0.0
+    for offset in range(ARM_SEASONS):
+        season = year - offset
+        lines = _outfield_lines(db, player_id, season)
+        if not lines and not offset:
+            return None
+        actual, expected = _assists_vs_expected(db, season, lines)
+        if not expected:
+            continue
+        mean, sd = _arm_population(db, season, split="OF" not in lines)
+        if sd <= 1e-9:
+            continue
+        z = (_log_assist_ratio(actual, expected) - mean) / sd
+        weighted_z += math.sqrt(expected) * z
+        exposure += expected
+    if not exposure:
         return 0
-    z = (_log_assist_ratio(*_assists_vs_expected(db, year, lines)) - mean) / sd
-    return _clamp(_round(-ARM_SLOPE * z), *ARM_RANGE)
+    return _clamp(_round(-ARM_SLOPE * weighted_z / math.sqrt(exposure)), *ARM_RANGE)
 
 
 # Catcher arm: shrunk caught-stealing ratio (vs league CS%) or, when steals
@@ -482,12 +486,10 @@ def catcher_arm(db: LahmanDB, player_id: str, year: int) -> int | None:
 def catcher_throwing(arm: int) -> int:
     """N of the catcher's `T-1-N` throwing rating.
 
-    NOT grounded in data: the token's game meaning is unconfirmed and
-    only two cards carry it (Posada arm 0 -> T-1-7, Silvera arm +1 ->
-    T-1-9). Both cards increase N with a weaker arm, so N is a linear
-    function of the arm through those two points: N = 7 + 2 x arm,
-    clamped to 1..20. Revisit when the Advanced Strategy Chart is
-    transcribed.
+    An unverified estimate through the first two observations (Posada arm
+    0 -> 7, Silvera +1 -> 9). Ramos 2010 prints 12 with arm -1 and no
+    errors. His and Silvera's Retrosheet steal attempts are both free of
+    catcher throwing errors, so a direct rate can't explain them either.
     """
     return _clamp(CATCHER_T_BASE + CATCHER_T_PER_ARM * arm, 1, 20)
 
@@ -728,37 +730,48 @@ def balk_rating(stats: dict) -> int | None:
     return _clamp(_round(bk / ip * BK_IP_SCALE), 0, WP_BK_MAX)
 
 
-# Hold: a handedness prior (see docstring)
+# Hold fallback when there is no matching play-by-play
 HOLD_LEFTY = -3
 HOLD_RIGHTY = 0
 
 
-def hold_rating(throws: str) -> int:
+def _observed_hold(usage, norms, pseudo=1, success_weight=10, volume_weight=5):
+    """Count both successful attempts and runners deterred from trying.
+
+    One pseudo-attempt at the season mean stabilizes each rate. The
+    second denominator is the number of attempts expected given these
+    opportunities, so this term also rewards a pitcher few run against.
+    """
+    success, frequency = norms
+    attempts = usage.sb + usage.cs
+    expected = usage.runners * frequency
+    rate = (usage.sb - success * attempts) / (attempts + pseudo)
+    volume = (usage.sb - success * expected) / (expected + pseudo)
+    return _clamp(_round(success_weight * rate + volume_weight * volume), -5, 5)
+
+
+def hold_rating(throws: str, stats: dict | None = None) -> int:
     """Pitcher hold rating (`hold -4`); negative = holds runners better.
 
-    NOT measurable from Lahman: stolen bases are charged to catchers,
-    never to pitchers, so there is no per-pitcher steal record (and no
-    pickoffs). This is a handedness prior instead — left-handers face
-    first base and hold runners better: LHP -3 (the median of the three
-    official lefties, Capuano -4, Pettitte -3, Gibson +4), RHP 0 (the
-    median of the four righties +3, 0, 0, -2). Sign convention from the
-    cards: Pettitte, famous for his pickoff move, is -3.
-
-    Agreement with the 7 official cards: 3/7 exact, 4/7 within one.
-    Leave-one-out, this one-parameter prior (2/7 exact, 4/7 within one,
-    mean error 2.1) beats both a constant 0 (mean error 2.9) and
-    handedness plus a reliever term (mean error 3.7 — the corpus's
-    relievers do print positive holds, but that doesn't survive
-    leave-one-out), so the reliever term was dropped.
+    Retrosheet steals against this pitcher, compared with the season's
+    verified pitchers. Opportunities are plate appearances beginning with
+    runners aboard. The catcher and opposing runners also influence these
+    numbers. Fitted on 11 official cards, one per pitcher: 6 exact, 8
+    within one. Refitting without each pitcher gives mean error 1.18 vs
+    2.27 with the old fixed handedness prior. Choate 2014 remains the
+    largest miss (+1 vs +5). Without data use the original hand prior.
     """
+    usage = pitcher_usage.for_season(stats) if stats else None
+    if usage and usage.runners:
+        norms = pitcher_usage.steal_norms(stats["year"])
+        if norms:
+            return _observed_hold(usage, norms)
     if (throws or "").upper().startswith("L"):
         return HOLD_LEFTY
     return HOLD_RIGHTY
 
 
 # Endurance
-STARTER_MIN_GS = _ratings.STARTER_MIN_GS   # Bruney's lone start earns none
-RELIEF_MIN_GAMES = 2
 STARTER_PSEUDO_STARTS = 4.0
 STARTER_PRIOR_DROP = 1.5    # spot-start prior: league start length - 1.5
 STARTER_EST_CAP = 0.5       # est. IP/start can't exceed league + 0.5
@@ -767,34 +780,31 @@ STARTER_ROUNDING = 0.5      # floor(est + this)
 
 
 def starter_endurance(db: LahmanDB, stats: dict) -> int | None:
-    """Starter endurance N of `starter(N)` (None if under 2 starts).
+    """Starter endurance N of `starter(N)` (roles from ratings.pitcher_roles).
 
-    Inputs: G, GS, IP, and the league's innings per start and per relief
-    appearance (LahmanDB.league_pitching_usage). Lahman doesn't split a swingman's
-    innings, so innings per start are estimated as (IP - relief
-    appearances x league relief length) / GS, capped at league start
-    length + 0.5, then shrunk toward a spot-starter prior of league - 1.5
-    with 4 pseudo-starts: est = (GS x est + 4 x (lg - 1.5)) / (GS + 4),
-    starter = round(est), clamped 1..9. Era-robust by construction: a
-    league-average 1906 workhorse lands at 8, a 2012 one at 6.
-
-    Fitted on 5 official starters (Capuano 6, Mendoza 5, Monroe 5,
-    Perez 6, Pettitte 6; the cap, the prior offset and the pseudo-count
-    are fitted) with the 4 unofficial dead-ball starters (all 8) as a
-    check. Agreement: 5/5 exact (unofficial 3/4, Zuber 7 vs 8);
-    leave-one-out 3/5 exact, 5/5 within one. The swingmen are the hard
-    cases: their real per-start innings are unknowable from season
-    totals (Mendoza's 2001 line estimates 21 innings per start).
+    A regular starter's median start in Retrosheet captures the typical
+    outing even when a few early exits pull down his average. Drysdale
+    1965 and Cuellar 1971 have 8- and 9-inning medians, matching both
+    cards. For secondary starters (sometimes only two starts) and years
+    without a complete record, keep the season estimate: subtract league
+    relief innings and cap at league start length + 0.5. In either case
+    shrink by four starts at league - 1.5, as fitted on the original
+    five starters. All five still match.
     """
     starts = stats.get("GS", 0) or 0
-    if starts < STARTER_MIN_GS:
+    roles = _ratings.pitcher_roles(stats)
+    if "starter" not in roles:
         return None
     games = stats.get("G", 0) or 0
     ip = stats.get("IP", 0.0) or 0.0
     lg_start, lg_relief = _league_pitching_lengths(
         db, stats["year"], stats.get("league", "?"))
-    est = (ip - max(0, games - starts) * lg_relief) / starts
-    est = max(1.0, min(lg_start + STARTER_EST_CAP, est))
+    usage = pitcher_usage.for_season(stats)
+    if usage and roles[0] == "starter":
+        est = usage.start_median_outs_x2 / 6
+    else:
+        est = (ip - max(0, games - starts) * lg_relief) / starts
+        est = max(1.0, min(lg_start + STARTER_EST_CAP, est))
     prior = lg_start - STARTER_PRIOR_DROP
     est = ((starts * est + STARTER_PSEUDO_STARTS * prior)
            / (starts + STARTER_PSEUDO_STARTS))
@@ -803,27 +813,30 @@ def starter_endurance(db: LahmanDB, stats: dict) -> int | None:
 
 def relief_endurance(db: LahmanDB, stats: dict,
                      starter: int | None) -> int | None:
-    """Relief endurance N of `relief(N)` (None if under 2 relief games).
+    """Relief endurance N of `relief(N)` (roles from ratings.pitcher_roles).
 
-    Pure relievers: innings per relief appearance (net of league-length
-    starts), rounded, clamped 1..5 (Bruney 0.9 -> 1, Gibson 0.97 -> 1).
+    For a relief-only card take the upper quartile of relief innings:
+    how long he regularly goes beyond a short outing. That gets Mingori
+    1973 (11 outs -> 4) and Zamora 1975 (5 outs -> 2) right. Fall back to
+    mean innings per relief appearance net of league-length starts.
     Pitchers who also start get ceil(starter / 2) instead: every official
     swingman/starter with a relief rating fits it (Capuano starter 6 ->
     relief 3, Mendoza 5 -> 3, Monroe 5 -> 3; the excluded McDaniel 8 -> 4
     too), while their actual relief innings would print 1-2. The
     unofficial dead-ball cards print relief 5 for starter 8 (ours: 4).
-    Fitted: the rule's form, no constants. Officials 5/5 exact (7/7
-    counting the two starters who correctly get no relief rating).
-    A pitcher needs 2+ starts for a starter rating (Bruney's single start
-    earns none) and 2+ relief games for a relief rating.
+    The five original and four subsequent official relief numbers match.
+    The same secondary-role thresholds apply on both sides.
     """
     games = stats.get("G", 0) or 0
     starts = stats.get("GS", 0) or 0
     relief_games = games - starts
-    if relief_games < RELIEF_MIN_GAMES:
+    if "relief" not in _ratings.pitcher_roles(stats):
         return None
     if starter is not None:
         return _clamp(math.ceil(starter / 2), 1, 5)
+    usage = pitcher_usage.for_season(stats)
+    if usage:
+        return _clamp(_round(usage.relief_p75_outs / 3), 1, 5)
     ip = stats.get("IP", 0.0) or 0.0
     lg_start, _lg_relief = _league_pitching_lengths(
         db, stats["year"], stats.get("league", "?"))
@@ -835,20 +848,19 @@ CLOSER_LOG_SCALE = 1.7
 
 
 def closer_rating(stats: dict) -> str:
-    """The suffix of `relief(N)/X`: 'N' (no saves) or 0..5.
+    """The suffix of `relief(N)/X`: 'N' (no saves) or 0..6.
 
     Inferred meaning: a closer rating (modern cards only; the dead-ball
     and McDaniel cards print no suffix). Lahman has saves but not blown
-    saves, so: 'N' when SV = 0, else min(5, floor(1.7 x ln SV)) — 1 save
-    -> 0, 6 -> 3, 20+ -> 5. Fitted on the 5 official relief ratings
-    (Capuano /N, Gibson /N, Bruney 1 SV /0, Monroe 1 SV /0, Mendoza 6 SV
-    /3): all exact, but only one card constrains the scale. Weakly
-    grounded.
+    saves. All eight dated official suffixes match. Only two constrain
+    the scale: Mendoza (6 saves, /3) and Gossage (30 saves, /6). Fitting
+    the slope to either predicts the other with nearest-integer rounding.
+    The highest observed rating is 6. Higher save totals are untested.
     """
     saves = stats.get("SV", 0) or 0
     if saves <= 0:
         return "N"
-    return str(min(5, int(math.floor(CLOSER_LOG_SCALE * math.log(saves)))))
+    return str(min(6, _round(CLOSER_LOG_SCALE * math.log(saves))))
 
 
 PITCHER_BUNT_PSEUDO_PA = 5.0
@@ -981,7 +993,7 @@ def advanced_pitcher_ratings(db: LahmanDB, player_id: str, year: int) -> dict:
     Returns a dict with keys:
       player_id, year, throws ('L'/'R'/'?'),
       fielding (1-5, the pitcher-N range rating), error (eN),
-      starter (N or None), relief (N or None), closer ('N'/'0'..'5' or
+      starter (N or None), relief (N or None), closer ('N'/'0'..'6' or
       None when no relief rating), hold (int, negative = better),
       wp (int or None if untracked), bk (int or None), bunting (A-D).
     A season with no pitching line returns the same keys with neutral
@@ -1005,7 +1017,7 @@ def advanced_pitcher_ratings(db: LahmanDB, player_id: str, year: int) -> dict:
         "starter": starter,
         "relief": relief,
         "closer": closer_rating(stats) if relief is not None else None,
-        "hold": hold_rating(throws),
+        "hold": hold_rating(throws, stats),
         "wp": wild_pitch_rating(stats),
         "bk": balk_rating(stats),
         "bunting": pitcher_bunting_rating(db, player_id, year),

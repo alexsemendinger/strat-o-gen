@@ -15,7 +15,7 @@
   },
   "ratings": {
     "fielding": [
-      { "pos": "lf", "rating": 2, "error": "e12", "rangeBonus": "+3" },
+      { "pos": "lf", "rating": 2, "error": "e12", "arm": "+3" },
       { "pos": "rf", "rating": 2, "error": "e12" },
       { "pos": "cf", "rating": 3, "error": "e12" }
     ],

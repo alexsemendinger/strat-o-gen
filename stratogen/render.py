@@ -104,6 +104,9 @@ CARD_CSS = """
 .som-measure .som-roll { margin:0.18em 0; }
 .som-measure .som-column { padding:0.4em 0.4em; }
 .som-measure .som-advanced { width:5.2in; }
+.som-measure .som-advanced .som-adv-grids { flex-direction:row; }
+.som-measure .som-advanced .som-adv-grid { border-bottom:none; }
+.som-measure .som-advanced .som-adv-grid:first-child { border-right:0.14em solid #333; }
 """
 
 # Fit each card to the real 4.1in height when it's printed: a card whose
@@ -424,7 +427,7 @@ def _actual(actual_stats: dict, key: str, value: float) -> str:
 def _pitcher_rows(actual_stats: dict, implied: dict) -> list[tuple[str, str, str]]:
     actual = actual_pitching_rates(actual_stats)
     tbf = pitcher_batters_faced(actual_stats)
-    return [
+    rows = [
         ("Hits allowed", _count(actual["H_per_PA"] * tbf),
          _count(implied["H_per_PA"] * tbf)),
         ("Walks (non-intentional)", _count(actual[WALK] * tbf),
@@ -434,6 +437,10 @@ def _pitcher_rows(actual_stats: dict, implied: dict) -> list[tuple[str, str, str
         ("Home runs allowed", _actual(actual_stats, "HR", actual[HR] * tbf),
          _count(implied[HR] * tbf)),
     ]
+    for label, k in (("Doubles allowed", DOUBLE), ("Triples allowed", TRIPLE)):
+        if k in actual_stats:
+            rows.append((label, _count(actual_stats[k]), _count(implied[k] * tbf)))
+    return rows
 
 
 def _batter_rows(actual_stats: dict, implied: dict, *, hbp: bool,
@@ -491,6 +498,31 @@ def advanced_accuracy_rows(card: AdvancedCard, actual_stats: dict, ctx,
             advanced_pitcher_rates(sides, card.hand, ctx)))
     return _batter_rows(actual_stats, derived_stats(
         advanced_batter_rates(sides, card.hand, ctx)), hbp=True)
+
+
+def matchup_tables(card: AdvancedCard, observed, ctx) -> list[dict]:
+    """Compare individual grids against the recorded opportunities for
+    that hand. Use unrounded counts here, printed weights for the card."""
+    from .benchmark import advanced_batter_rates, advanced_pitcher_rates
+    if not observed:
+        return []
+    pitcher = card.card_type == "pitcher"
+    scorer = advanced_pitcher_rates if pitcher else advanced_batter_rates
+    columns = [("Hits allowed" if pitcher else "Hits", "H")]
+    columns.extend([("Doubles", DOUBLE), ("Triples", TRIPLE)])
+    columns.extend([("Home runs", HR), ("Walks (non-intentional)", WALK),
+                    ("Strikeouts", SO)])
+    if not pitcher:
+        columns.append(("Hit by pitch", HBP))
+    tables = []
+    for side, line in zip(card.sides, (observed.left, observed.right)):
+        rates = scorer([(side.vs, 1.0, side.card, side.power)], card.hand, ctx)
+        rates["H"] = derived_stats(rates)["H_per_PA"]
+        counts = line.counts()
+        tables.append({"vs": side.vs, "pa": line.pa, "rows": [
+            [label, str(counts[key]), _count(rates[key] * line.pa)]
+            for label, key in columns]})
+    return tables
 
 
 # --- sheets and documents --------------------------------------------------------

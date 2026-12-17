@@ -249,7 +249,7 @@ def test_outfield_arm_within_one(cid, official):
 
 def test_outfield_arm_quality():
     got = [(ar.outfield_arm(db, *_pid(cid)), a) for cid, a in ARM_TRUTH + ARM_OUTLIERS]
-    assert sum(g == a for g, a in got) >= 2, got
+    assert sum(g == a for g, a in got) >= 3, got
 
 
 @pytest.mark.parametrize("cid,official", ARM_OUTLIERS)
@@ -339,11 +339,11 @@ def test_pitcher_ratings_agreement(pitchers, key, index, min_exact):
             assert abs(got - truth) <= 1, rows
 
 
-def test_hold_prior_agreement(pitchers):
-    """Hold has no Lahman basis (a handedness prior): 3/7 exact, 4/7 within one."""
+def test_hold_agreement(pitchers):
+    """With steal data, the original seven have 3 exact and 5 within one."""
     rows = _pitcher_rows(pitchers, 2, "hold")
     assert sum(g == t for g, t in rows) >= 3, rows
-    assert sum(abs(g - t) <= 1 for g, t in rows) >= 4, rows
+    assert sum(abs(g - t) <= 1 for g, t in rows) >= 5, rows
 
 
 def test_endurance_roles(pitchers):
@@ -510,7 +510,7 @@ def test_closer_monotonic():
     values = [ar.closer_rating({"SV": s}) for s in (0, 1, 6, 20, 45)]
     assert values[0] == "N"
     nums = [int(v) for v in values[1:]]
-    assert nums == sorted(nums) and nums[-1] == 5
+    assert nums == sorted(nums) and nums[-1] == 6
 
 
 def test_hold_lefties_better():
@@ -535,7 +535,7 @@ BATTER_LINE = re.compile(
     r"(, T-1-\d{1,2}\(pb-\d{1,2}\))?|stealing-(AA|[A-E])|bunting-[A-D]"
     r"|hit & run-[A-D]|running 1-\d{1,2})$")
 PITCHER_LINE = re.compile(
-    r"^(pitcher-[1-5] e\d{1,2}|(starter\(\d\))?( ?relief\(\d\)/[N0-5])?"
+    r"^(pitcher-[1-5] e\d{1,2}|(starter\(\d\))?( ?relief\(\d\)/[N0-6])?"
     r"|hold [+-]?\d|wp-\d{1,2}|bk-\d{1,2}|bunting-[A-D])$")
 
 ERA_BATTERS = [
@@ -651,13 +651,13 @@ def _held_out_rows():
 
 def test_held_out_cards_agreement():
     """The tables above are the fit set (19 cards). Every official advanced
-    side transcribed since is held out; on the first 19 of them: fielders'
+    side transcribed since is outside the original fit. On the next 19, fielders'
     error eN 10/19 exact, 16/19 within one (Ramos 2010, a 21-game catcher
     with no errors, prints e8: the card regresses small samples); bunting
     11/19 and hit & run 14/19 exact, all but one within one (Virdon's
-    bunting prints B where his sacrifices read C/D); outfield arm 1/17
-    exact, 9/17 within one (arms that deterred runners, Harper -4 and
-    Cespedes -5, read as average; Virdon's -2 is a decade-long reputation);
+    bunting prints B where his sacrifices read C/D). Outfield arm 5/17
+    exact, 14/17 within one. The three-season window uses player-level
+    cross-validation on both sets (tests/test_outfield_arm.py).
     pitchers' wild pitches and balks 4/4, error 3/4 exact and 4/4 within
     one, bunting 3/4. Bounded at those shares (the set grows with the
     corpus)."""
@@ -676,6 +676,6 @@ def test_held_out_cards_agreement():
     assert share("error") >= 0.50 and share("error", 1) >= 0.80
     assert share("bunting") >= 0.55 and share("bunting", 1) >= 0.90
     assert share("hit_run") >= 0.70 and share("hit_run", 1) >= 0.90
-    assert share("arm", 1) >= 0.50
+    assert share("arm") >= 5/17 and share("arm", 1) >= 14/17
     assert share("wp") >= 0.75 and share("bk") >= 0.75
     assert share("p_error", 1) >= 0.75 and share("p_bunting") >= 0.75

@@ -14,7 +14,7 @@
     "specialDesignation": null
   },
   "ratings": {
-    "fielding": [ { "pos": "c", "rating": 3, "error": "e1", "raw": "c-3(0) e1,T-1-7(pb-4)" } ],
+    "fielding": [ { "pos": "c", "rating": 3, "error": "e1", "arm": "0", "raw": "c-3(0) e1,T-1-7(pb-4)" } ],
     "stealing": "D",
     "stealingDetail": "4,5/7 (13-3)",
     "bunting": "D",

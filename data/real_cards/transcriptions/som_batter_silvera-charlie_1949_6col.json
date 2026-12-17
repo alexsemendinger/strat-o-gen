@@ -15,7 +15,7 @@
   },
   "ratings": {
     "fielding": [
-      { "pos": "c", "rating": 3, "error": "e5" }
+      { "pos": "c", "rating": 3, "error": "e5", "arm": "+1", "raw": "c-3(+1) e5,T-1-9(pb-0)" }
     ],
     "stealing": "D",
     "stealingDetail": "4,5/- (13-6)",

@@ -14,7 +14,7 @@
     "specialDesignation": null
   },
   "ratings": {
-    "fielding": [ { "pos": "lf", "rating": 2, "error": "e0" } ],
+    "fielding": [ { "pos": "lf", "rating": 2, "error": "e0", "arm": "0" } ],
     "stealing": "C",
     "stealingDetail": "6/- (15-6)",
     "bunting": "D",

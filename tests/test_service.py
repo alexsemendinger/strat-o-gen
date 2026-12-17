@@ -76,11 +76,22 @@ def test_honesty_ba_uses_the_seasons_at_bats(db):
 
 def test_card_data_round_trip_schema(db):
     data = service.make_cards(db, "seaveto01", 1969).card_data()
+    for side in ("basic", "advanced"):
+        assert "Retrosheet" in data[side]["attribution"]
     assert data["basic"]["statRecord"]["stats"]["ERA"] == "2.21"
     assert data["basic"]["statRecord"]["stats"]["IP"] == "273.1"
     assert [g["vs"] for g in data["advanced"]["grids"]] == ["LHB", "RHB"]
     cells = data["basic"]["grids"][0]["columns"][0]["cells"]
     assert [c["roll"] for c in cells] == list(range(2, 13))
+
+
+def test_catcher_throwing_warning_only_for_cards_with_estimated_rating(db):
+    catcher = service.make_cards(db, "posadjo01", 2003)
+    assert "T-1-" in " ".join(catcher.advanced.header_lines)
+    assert "throwing rating" in " ".join(catcher.advanced_warnings)
+    assert "throwing rating" not in " ".join(catcher.warnings)
+    outfielder = service.make_cards(db, "judgeaa01", 2024)
+    assert "throwing rating" not in " ".join(outfielder.advanced_warnings)
 
 
 def test_card_errors(db):

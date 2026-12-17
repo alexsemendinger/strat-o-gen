@@ -18,7 +18,7 @@
       { "pos": "ss", "rating": 3, "error": "e29" },
       { "pos": "3b", "rating": 3, "error": "e18" },
       { "pos": "2b", "rating": 3, "error": "e41" },
-      { "pos": "rf", "rating": 4, "error": "e13", "modifier": "(+2)" },
+      { "pos": "rf", "rating": 4, "error": "e13", "arm": "+2" },
       { "pos": "cf", "rating": 4, "error": "e13" },
       { "pos": "lf", "rating": 4, "error": "e13" }
     ],

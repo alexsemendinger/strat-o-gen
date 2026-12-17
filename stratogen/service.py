@@ -17,7 +17,7 @@ import time
 from collections import OrderedDict
 from dataclasses import dataclass, field, replace
 
-from . import platoon
+from . import platoon, splits
 from .advanced_ratings import (
     advanced_batter_header_lines, advanced_batter_ratings,
     advanced_pitcher_header_lines, advanced_pitcher_ratings,
@@ -33,7 +33,7 @@ from .model import AdvancedCard, Card
 from .render import (
     accuracy_rows, advanced_accuracy_rows, advanced_card_to_html,
     card_to_html, document_html, honesty_table_html, pitcher_batters_faced,
-    sheet_pages, stat_line,
+    matchup_tables, sheet_pages, stat_line,
 )
 from .simulate import effective_pa
 
@@ -41,10 +41,8 @@ KINDS = ("batter", "pitcher")
 WARN_PA = 150            # below this (and >= 100) add a gentle small-sample note
 
 ADVANCED_EXPLAINER = (
-    "The advanced side is for Strat-O-Matic's advanced game: the batter "
-    "and pitcher each read a grid chosen by the opponent's hand, so a "
-    "hitter can be tougher on righties than lefties, and the percentage "
-    "on each grid is how often he faced that hand.")
+    "Use the grid for the opponent’s hand. The percentage is the share "
+    "of matchups against that hand. ")
 
 HONESTY_NOTES = {
     ("batter", "basic"): (
@@ -164,7 +162,7 @@ class CardSet:
     year: int
     kind: str                       # 'batter' | 'pitcher'
     name: str                       # 'Babe Ruth'
-    team: str                       # team the card prints (most games)
+    team: str                       # team the card prints (final stint)
     league: str
     hand: str                       # bats (L/R/S) or throws (L/R)
     stats: dict                     # the full-season line
@@ -176,6 +174,22 @@ class CardSet:
     kinds: list[str]                # kinds this season can make
     teams: list[dict] = field(default_factory=list)  # [{'team_id','name'}]
     denominator: float = 0.0        # PA / batters faced the tables are over
+    matchups: list[dict] = field(default_factory=list)
+
+    def advanced_explainer(self) -> str:
+        if not self.matchups:
+            return ADVANCED_EXPLAINER + (
+                "These splits are estimated from league and player data. "
+                "No complete qualifying split was available for this season.")
+        text = ADVANCED_EXPLAINER + (
+            "Based on Retrosheet play-by-play, excluding intentional walks "
+            "where recorded and sacrifice bunts.")
+        if self.year <= 1968:
+            text += " Early game records may include reconstructed plays."
+        if min(m["pa"] for m in self.matchups) < splits.MIN_PA:
+            text += (" A matchup with fewer than 50 opportunities brings both "
+                     "grids closer to the league split.")
+        return text
 
     @property
     def multi_team(self) -> bool:
@@ -204,6 +218,12 @@ class CardSet:
     def advanced_html(self, team: str | None = None) -> str:
         return advanced_card_to_html(self.advanced, team=team)
 
+    def advanced_data(self) -> dict:
+        data = advanced_card_to_json(self.advanced)
+        data["transcription"]["notes"] = self.advanced_explainer()
+        data["attribution"] = splits.ATTRIBUTION
+        return data
+
     def card_data(self) -> dict:
         """Both sides in the transcription JSON schema (see
         data/real_cards/transcriptions): 'basic' is a 3col side, 'advanced'
@@ -216,7 +236,9 @@ class CardSet:
             "kind": self.kind,
             "team": self.team,
             "basic": basic_card_to_json(self.basic, self.stats),
-            "advanced": advanced_card_to_json(self.advanced),
+            "advanced": self.advanced_data(),
+            "matchups": self.matchups,
+            "advanced_explainer": self.advanced_explainer(),
             "warnings": self.warnings + self.advanced_warnings,
         }
 
@@ -242,7 +264,8 @@ class CardSet:
                         for side, rows in self.honesty.items()},
             "honesty_notes": {side: self.honesty_note(side)
                               for side in ("basic", "advanced")},
-            "advanced_explainer": ADVANCED_EXPLAINER,
+            "advanced_explainer": self.advanced_explainer(),
+            "matchups": self.matchups,
             "stat_line": [list(x) for x in self.stat_line()],
             "title": self.title,
         }
@@ -278,6 +301,7 @@ def basic_card_to_json(card: Card, season_stats: dict | None = None) -> dict:
         "side": "3col",
         "official": False,
         "generated": True,
+        "attribution": splits.ATTRIBUTION,
         "player": {"name": card.name, "bats": None, "throws": None,
                    "team": card.team, "year": card.year, "cardNumber": None,
                    "specialDesignation": None},
@@ -339,26 +363,33 @@ def _season_teams(db, stats: dict) -> list[dict]:
 def _build(db, player_id: str, year: int, kind: str) -> CardSet:
     name = db.player_name(player_id)
     try:
+        getter = db.pitching_season if kind == "pitcher" else db.batting_season
+        stats = getter(player_id, year)
+        observed = splits.for_season(stats, kind)
+        league = db.season_league(stats)
+        ctx = platoon.league_context(league, db, historical=True)
         if kind == "pitcher":
-            stats = db.pitching_season(player_id, year)
-            league = db.season_league(stats)
+            if observed:
+                stats = observed.pitching_line(stats)
             fielding = rate_position(db, player_id, year, "P") or 3
             basic, warn_b = generate_pitcher_card(stats, league, fielding_rating=fielding)
             advanced, warn_a = generate_advanced_pitcher_card(
-                stats, league, fielding_rating=fielding)
+                stats, league, fielding_rating=fielding, context=ctx, observed=observed)
             header = advanced_pitcher_header_lines(
                 advanced_pitcher_ratings(db, player_id, year))
             opposing = average_batter_chances(league)
             denominator = pitcher_batters_faced(stats)
         else:
-            stats = db.batting_season(player_id, year)
-            league = db.season_league(stats)
             positions = position_ratings(db, player_id, year)
             basic, warn_b = generate_batter_card(stats, league, position_ratings=positions)
             advanced, warn_a = generate_advanced_batter_card(
-                stats, league, position_ratings=positions)
-            header = advanced_batter_header_lines(
-                advanced_batter_ratings(db, player_id, year))
+                stats, league, position_ratings=positions, context=ctx, observed=observed)
+            ratings = advanced_batter_ratings(db, player_id, year)
+            header = advanced_batter_header_lines(ratings)
+            if any(p.get("throwing") is not None for p in ratings["positions"]):
+                warn_a = warn_a + [
+                    "the catcher throwing rating (T) is a rough estimate. Only "
+                    "three reference cards are available to check it."]
             opposing = average_pitcher_chances(league)
             denominator = effective_pa(stats)
             blank = [p for p in unrecorded_positions(db, player_id, year)
@@ -377,7 +408,6 @@ def _build(db, player_id: str, year: int, kind: str) -> CardSet:
                         status=422, years=db.playable_years(player_id, kind)) from exc
 
     advanced = replace(advanced, header_lines=header)
-    ctx = platoon.league_context(league, db)
     basic_warnings = tidy_warnings(warn_b, kind, year)
     adv_all = tidy_warnings(warn_a, kind, year)
     advanced_warnings = [w for w in adv_all if w not in basic_warnings]
@@ -387,11 +417,12 @@ def _build(db, player_id: str, year: int, kind: str) -> CardSet:
     }
     return CardSet(
         player_id=player_id, year=year, kind=kind, name=name,
-        team=stats.get("team") or "", league=stats.get("league") or "",
+        team=stats.get("team") or "", league=stats.get("team_league") or stats["league"],
         hand=advanced.hand, stats=stats, basic=basic, advanced=advanced,
         warnings=basic_warnings, advanced_warnings=advanced_warnings,
         honesty=honesty, kinds=kinds_for_season(db, player_id, year),
-        teams=_season_teams(db, stats), denominator=denominator)
+        teams=_season_teams(db, stats), denominator=denominator,
+        matchups=matchup_tables(advanced, observed, ctx))
 
 
 _CACHE: "OrderedDict[tuple, CardSet]" = OrderedDict()
@@ -644,6 +675,15 @@ def card_document(cs: CardSet, sides: str = "both") -> str:
                      f'{side} side match the real season?</h2>'
                      f"<p>{html.escape(cs.honesty_note(side))}</p>"
                      + honesty_table_html(cs.honesty[side], cs.year) + "</section>")
+    if sides in ("advanced", "both"):
+        parts.append('<section class="doc-section no-print"><h2>Left and right splits</h2>'
+                     f'<p>{html.escape(cs.advanced_explainer())}</p>')
+        unit = "BF" if cs.kind == "pitcher" else "PA"
+        for m in cs.matchups:
+            parts.append(honesty_table_html(m["rows"], cs.year,
+                         caption=f'vs {m["vs"]} · {m["pa"]} {unit}'))
+        parts.append("</section>")
+    parts.append(f'<p class="no-print">{html.escape(splits.ATTRIBUTION)}</p>')
     return document_html(f"{cs.title} {cs.kind} card", "".join(parts))
 
 
@@ -669,4 +709,5 @@ def team_document(ts: TeamSet, sides: str = "both") -> str:
                                for x in ts.left_out) + "</ul></section>")
     side_word = {"basic": "basic sides", "advanced": "advanced sides",
                  "both": "cards"}[sides]
+    parts.append(f'<p class="no-print">{html.escape(splits.ATTRIBUTION)}</p>')
     return document_html(f"{ts.title} {side_word}", "".join(parts))

@@ -20,7 +20,6 @@ import sys
 
 from stratogen import service
 from stratogen.card_text import render_advanced_card, render_card
-from stratogen.card_json import advanced_card_to_json
 from stratogen.lahman import default_db
 
 
@@ -209,9 +208,14 @@ def main(argv: list[str] | None = None) -> int:
             print(f"  - {w}")
         print()
     _print_rows(cs.honesty[side], cs.honesty_note(side))
+    if args.advanced:
+        print(cs.advanced_explainer())
+        unit = "BF" if cs.kind == "pitcher" else "PA"
+        for m in cs.matchups:
+            _print_rows(m["rows"], f'vs {m["vs"]} ({m["pa"]} {unit})')
 
     if args.json:
-        data = advanced_card_to_json(cs.advanced) if args.advanced \
+        data = cs.advanced_data() if args.advanced \
             else service.basic_card_to_json(cs.basic, cs.stats)
         if not _write(args.json, json.dumps(data, indent=1, ensure_ascii=False), "JSON card"):
             return 1

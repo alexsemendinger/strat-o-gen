@@ -41,7 +41,7 @@ from .simulate import (
     X_SINGLE_RATE, actual_batting_rates, effective_pa, hits_from_stats,
     pitcher_effective_pa,
 )
-from . import platoon, ratings
+from . import platoon, ratings, splits
 
 # Smallest chance worth placing: a 1-in-20 split of a weight-1 row is 0.05.
 _EPSILON = 0.026
@@ -52,7 +52,7 @@ _WARN_EVENTS = 1.5
 # Below this many PA a season's rates are blended toward the league's (as
 # if it had _SHRINK_PA), so a 1-for-1 cup of coffee doesn't print a card
 # of 108 singles. Real cards from 65 PA up match the unblended formula.
-_SHRINK_PA = 50
+_SHRINK_PA = splits.MIN_PA
 
 
 def _miss(per_pa: float, pa: float | None, label: str, direction: str,
@@ -161,6 +161,7 @@ def batter_chance_targets(stats: dict, league: dict) -> tuple[dict, list[str]]:
 
 def batter_targets_from_rates(rate: dict, league_rate: dict, warnings: list[str],
                               *, weak_power: bool = False,
+                              preserve_hr: bool = False,
                               hbp_chances: int = 0,
                               overflow: list | None = None,
                               pa: float | None = None) -> dict:
@@ -202,18 +203,26 @@ def batter_targets_from_rates(rate: dict, league_rate: dict, warnings: list[str]
                 deficits[cat] / 216, pa, label, "high",
                 "below league average and the card can't go negative "
                 "(singles were cut to keep total hits)"))
-    if deficits[SINGLE] > 0:
+    if deficits[SINGLE] > 0 or (preserve_hr and unpaid):
         remaining = deficits[SINGLE]
-        for cat in (DOUBLE, TRIPLE, HR):
+        if preserve_hr:
+            remaining += unpaid
+            unpaid = 0.0
+        # Advanced grids can always carry the batter's own homers. A
+        # singles floor must not silently erase them on low-average cards.
+        for cat in ((DOUBLE, TRIPLE) if preserve_hr else (DOUBLE, TRIPLE, HR)):
             take = min(targets[cat], remaining)
             targets[cat] -= take
             remaining -= take
+            if cat == HR and take > 1e-9:
+                warnings.append("home runs reduced to preserve total hits because "
+                                "the opposing card supplies too many singles")
         unpaid += remaining
-    if unpaid / 216 >= _WARN_PER_PA and (not pa or unpaid / 216 * pa >= _WARN_EVENTS):
+    if unpaid / 216 >= _WARN_PER_PA and (preserve_hr or not pa
+                                         or unpaid / 216 * pa >= _WARN_EVENTS):
         warnings.append(
-            f"hit total runs high (~{unpaid / 216:.1%} of PA): the player is far "
-            f"below league average and the average pitcher card supplies more "
-            f"hits than he earned")
+            f"hit total runs high (~{unpaid / 216:.1%} of PA): the opposing "
+            f"pitcher supplies too many hits to match the season line")
     for cat, label in ((WALK, "walks"), (SO, "strikeouts")):
         _warn(warnings, _miss(deficits[cat] / 216, pa, label, "high",
                               "player is below league average and the card "
@@ -229,10 +238,15 @@ def batter_targets_from_rates(rate: dict, league_rate: dict, warnings: list[str]
             targets[HBP] = float(int(targets[HBP] * CHANCES_PER_CARD / non_out))
         fixed = targets.get(HBP, 0)
         rest = non_out - hbp_chances
+        if preserve_hr and fixed + targets[HR] <= CHANCES_PER_CARD:
+            fixed += targets[HR]
+            rest -= targets[HR]
+            adjustable = {k: v for k, v in targets.items() if k not in (HBP, HR)}
+        else:
+            adjustable = {k: v for k, v in targets.items() if k != HBP}
         scale = (CHANCES_PER_CARD - fixed) / rest if rest else 0.0
-        _scaled_warnings(targets, scale, pa, warnings)
-        targets = {cat: (t * scale if cat != HBP else t)
-                   for cat, t in targets.items()}
+        _scaled_warnings(adjustable, scale, pa, warnings)
+        targets.update({k: v * scale for k, v in adjustable.items()})
         non_out = CHANCES_PER_CARD
     targets[OUT] = CHANCES_PER_CARD - non_out
     return targets
@@ -241,9 +255,13 @@ def batter_targets_from_rates(rate: dict, league_rate: dict, warnings: list[str]
 def pitcher_chance_targets(stats: dict, league: dict) -> tuple[dict, list[str]]:
     warnings = []
     rate_bb, rate_k, rate_hr, rate_h = _pitching_rates(stats, league, warnings)
+    pa = pitcher_effective_pa(stats, league)
+    extra = None
+    if DOUBLE in stats and TRIPLE in stats and pa >= _SHRINK_PA:
+        extra = {k: stats[k] / pa for k in (DOUBLE, TRIPLE)}
     targets = pitcher_targets_from_rates(
         rate_bb, rate_k, rate_hr, rate_h, league, warnings,
-        pa=max(pitcher_effective_pa(stats, league), _SHRINK_PA))
+        extra_bases=extra, pa=max(pa, _SHRINK_PA))
     return targets, warnings
 
 
@@ -277,6 +295,8 @@ def _pitching_rates(stats: dict, league: dict,
 def pitcher_targets_from_rates(rate_bb: float, rate_k: float, rate_hr: float,
                                rate_h: float, league: dict, warnings: list[str],
                                *, weak_share: float = 0.0,
+                               reserve_homers: bool = False,
+                               extra_bases: dict | None = None,
                                overflow: list | None = None,
                                pa: float | None = None) -> dict:
     """Chance targets for one pitcher grid from per-batter rates.
@@ -319,7 +339,12 @@ def pitcher_targets_from_rates(rate_bb: float, rate_k: float, rate_hr: float,
     # never did. Shrink it before resorting to scaling.
     committed = targets[WALK] + targets[SO] + total_hits
     x_room = int((CHANCES_PER_CARD - committed) / (1.0 - X_SINGLE_RATE))
-    x_hit_room = int(total_hits / X_SINGLE_RATE + 1e-9)
+    # Real splits can put a season's homers almost entirely on the
+    # lower-hit grid. Reserve room for them before allocating X singles.
+    reserved = 0.0
+    if reserve_homers:
+        reserved = max(targets[HR], _n_hr_target(rate_hr, league, weak_share))
+    x_hit_room = int((total_hits - reserved) / X_SINGLE_RATE + 1e-9)
     x_block = max(0, min(X_CHANCES_PER_PITCHER_CARD, x_room, x_hit_room))
     if x_block < X_CHANCES_PER_PITCHER_CARD:
         why = ("to fit the card" if x_room <= x_hit_room else
@@ -355,6 +380,16 @@ def pitcher_targets_from_rates(rate_bb: float, rate_k: float, rate_hr: float,
     targets[SINGLE] = max(0.0, targets[SINGLE])
     if weak_share > 0:
         _amplify_n_hr(targets, rate_hr, league, weak_share, warnings)
+
+    if extra_bases is not None:
+        # Match recorded doubles and triples with the hits left after
+        # X singles and N-HR. Neither total hits nor HR should change.
+        available = sum(targets[c] for c in (SINGLE, DOUBLE, TRIPLE))
+        for cat in (TRIPLE, DOUBLE):
+            want, _ = _deviation(extra_bases[cat], league[cat + "_per_PA"])
+            targets[cat] = min(available, want)
+            available -= targets[cat]
+        targets[SINGLE] = available
 
     targets[XCHANCE] = float(x_block)
     non_out = sum(targets.values())
@@ -392,6 +427,12 @@ MAX_WEAK_SHARE = 0.75
 _HR_WARN = 0.0005  # per PA; smaller misses round to "0.0%" and aren't news
 
 
+def _n_hr_target(rate_hr, league, weak_share):
+    lg_hr = league["HR_per_PA"]
+    w = min(weak_share, MAX_WEAK_SHARE)
+    return max(0.0, (lg_hr + 2.0 * (rate_hr - lg_hr) / (1.0 - w)) * 108.0)
+
+
 def _amplify_n_hr(targets: dict, rate_hr: float, league: dict,
                   weak_share: float, warnings: list[str]) -> None:
     """Exact HR accounting for a pitcher grid against Power-W batters.
@@ -415,8 +456,7 @@ def _amplify_n_hr(targets: dict, rate_hr: float, league: dict,
     MAX_WEAK_SHARE.
     """
     lg_hr = league["HR_per_PA"]
-    w = min(weak_share, MAX_WEAK_SHARE)
-    want = max(0.0, (lg_hr + 2.0 * (rate_hr - lg_hr) / (1.0 - w)) * 108.0)
+    want = _n_hr_target(rate_hr, league, weak_share)
     extra = want - targets[HR]
     if extra <= 0:
         targets[HR] += extra
@@ -437,9 +477,8 @@ def _amplify_n_hr(targets: dict, rate_hr: float, league: dict,
             f"carry their own homers and the card can't go negative")
     elif -off >= _HR_WARN:
         warnings.append(
-            f"home runs allowed will run ~{-off:.1%} of PA low: most of this "
-            f"league's hitters are Power-W, so few batters can read the "
-            f"pitcher card's N-HR")
+            f"home runs allowed will run ~{-off:.1%} of PA low: the grid "
+            f"can't fit enough home runs after allowing for Power-W batters")
 
 
 def average_batter_chances(league: dict) -> dict:
@@ -539,10 +578,10 @@ def merge_side_warnings(by_side: dict[str, list[str]]) -> list[str]:
 _SPLIT_STRENGTHS = (1.0, 0.75, 0.5, 0.25, 0.0)
 
 
-def _fit_split(build):
+def _fit_split(build, observed=None):
     """Pick the strongest split that loses the fewest chances to card
     overflow. build(strength) -> (targets by side, warnings by side,
-    share-weighted overflow in chances)."""
+    share-weighted overflow in chances, power by side, categories moved)."""
     best = None
     for strength in _SPLIT_STRENGTHS:
         result = build(strength)
@@ -550,18 +589,23 @@ def _fit_split(build):
             best = (strength, result)
         if result[2] <= 0:
             break
-    strength, (targets, side_warnings, _overflow) = best
+    strength, (targets, side_warnings, _overflow, power, moved) = best
     notes = []
     if strength < 1.0:
-        notes.append(f"platoon split narrowed to {strength:.0%} of the league "
-                     f"norm so the grids fit 108 chances")
-    return targets, side_warnings, notes
+        base = "observed split" if observed else "league norm"
+        notes.append(f"platoon split narrowed to {strength:.0%} of the {base} "
+                     "so the grids fit 108 chances")
+    if moved:
+        notes.append("some results shifted between grids to keep the season "
+                     "totals when the opposing card supplies too many "
+                     f"({', '.join(moved)})")
+    return targets, side_warnings, notes, power
 
 
 def generate_advanced_batter_card(
         stats: dict, league: dict,
         position_ratings: list[tuple[str, int, int]] | None = None,
-        *, bats: str | None = None, context=None,
+        *, bats: str | None = None, context=None, observed: splits.Splits | None = None,
         ) -> tuple[AdvancedCard, list[str]]:
     """Generate the advanced (platoon) side of a batter card.
 
@@ -586,36 +630,48 @@ def generate_advanced_batter_card(
     league_rates = _batting_league_rates(league)
     rates = _shrink(impute_unrecorded(actual_batting_rates(stats), stats,
                                       league_rates), league_rates, pa)
-    s_lhp = platoon.printed_share(platoon.batter_lhp_share(
+    s_lhp = observed.share if observed else platoon.printed_share(platoon.batter_lhp_share(
         hand, pa, ctx, stats.get("start_rate")))
     shares = {"L": s_lhp, "R": 1.0 - s_lhp}
-    # Pitcher grids carry no HBP, so the batter's grids carry all of his:
-    # 2 * rate * 108, whole chances, the same on both grids.
+    # Pitcher grids carry no HBP, so the batter's grids carry all of his.
     hbp = int(round(2.0 * rates[HBP] * 108))
     cells = {p: ctx.cell_league(p, platoon.effective_hand(hand, p))
              for p in platoon.HANDS}
-    power: dict[str, str] = {}
+    totals = {c: rates[c] for c in platoon.PLATOON_CATEGORIES}
 
     def build(strength):
-        split = platoon.split_rates(
-            {c: rates[c] for c in platoon.PLATOON_CATEGORIES},
-            platoon.soften(ctx.batter_factors(hand), strength), shares)
+        split = platoon.split_rates(totals, platoon.soften(ctx.batter_factors(hand),
+                                                          strength), shares)
+        if observed:
+            split = observed.rates(totals, split, strength)
+        power = {p: platoon.power_rating(split[p][HR], cells[p]["HR_per_PA"])
+                 for p in platoon.HANDS}
+        moved = []
+        hbp_by_side = dict.fromkeys(shares, hbp)
+        if observed:
+            hbp_by_side = splits.whole_hbp(split, shares, rates[HBP], pa)
+            floors = {}
+            for p, cell in cells.items():
+                floors[p] = {k: v / 2 for k, v in _batting_league_rates(cell).items()
+                             if k not in (HR, HBP)}
+                if power[p] == "W":
+                    floors[p][SINGLE] += cell["HR_per_PA"] / 2
+            moved = splits.balance_batter_hits(split, shares, floors)
         targets, side_warnings, lost = {}, {}, 0.0
         for p in platoon.HANDS:
             cell, r = cells[p], split[p]
-            power[p] = platoon.power_rating(r[HR], cell["HR_per_PA"])
             league_rate = {WALK: cell["BB_per_PA"], SO: cell["K_per_PA"],
                            HR: cell["HR_per_PA"], TRIPLE: cell["3B_per_PA"],
                            DOUBLE: cell["2B_per_PA"], SINGLE: cell["1B_per_PA"]}
             side_warnings[f"{p}HP"], overflow = [], []
             targets[p] = batter_targets_from_rates(
                 r, league_rate, side_warnings[f"{p}HP"],
-                weak_power=(power[p] == "W"), hbp_chances=hbp,
+                weak_power=(power[p] == "W"), preserve_hr=True, hbp_chances=hbp_by_side[p],
                 overflow=overflow, pa=shares[p] * max(pa, _SHRINK_PA))
             lost += shares[p] * sum(overflow)
-        return targets, side_warnings, lost
+        return targets, side_warnings, lost, power, moved
 
-    targets, side_warnings, notes = _fit_split(build)
+    targets, side_warnings, notes, power = _fit_split(build, observed)
     name = stats.get("name", "UNKNOWN").upper()
     display = _batting_display_stats(stats)
     header = ratings.batter_header_lines(stats, position_ratings or [])
@@ -639,7 +695,7 @@ def generate_advanced_batter_card(
 
 def generate_advanced_pitcher_card(
         stats: dict, league: dict, fielding_rating: int = 3,
-        *, throws: str | None = None, context=None,
+        *, throws: str | None = None, context=None, observed: splits.Splits | None = None,
         ) -> tuple[AdvancedCard, list[str]]:
     """Generate the advanced (platoon) side of a pitcher card.
 
@@ -658,14 +714,37 @@ def generate_advanced_pitcher_card(
         warnings.append("throwing hand unknown: treated as right-handed")
         hand = "R"
 
-    s_lhb = platoon.printed_share(platoon.pitcher_lhb_share(
+    s_lhb = observed.share if observed else platoon.printed_share(platoon.pitcher_lhb_share(
         hand, ctx, platoon.relief_share(stats, ctx.innings_per_start)))
     shares = {"L": s_lhb, "R": 1.0 - s_lhb}
+    totals = {WALK: rate_bb, SO: rate_k, HR: rate_hr, "H": rate_h}
+    if observed:
+        totals[DOUBLE] = (observed.left.doubles + observed.right.doubles) / tbf
+        totals[TRIPLE] = (observed.left.triples + observed.right.triples) / tbf
 
     def build(strength):
-        split = platoon.split_rates(
-            {WALK: rate_bb, SO: rate_k, HR: rate_hr, "H": rate_h},
-            platoon.soften(ctx.pitcher_factors(hand), strength), shares)
+        split = platoon.split_rates(totals, platoon.soften(ctx.pitcher_factors(hand),
+                                                          strength), shares)
+        moved = []
+        if observed:
+            split = observed.rates(totals, split, strength)
+            floors = {}
+            for h in platoon.HANDS:
+                cell = ctx.cell_league(hand, h)
+                floors[h] = {WALK: cell["BB_per_PA"] / 2, SO: cell["K_per_PA"] / 2,
+                             DOUBLE: cell["2B_per_PA"] / 2, TRIPLE: cell["3B_per_PA"] / 2,
+                             HR: cell["HR_per_PA"] * (1 + ctx.weak_share[hand, h]) / 2}
+            moved = splits.respect_floors(split, shares, floors)
+            # A home run is a hit even when a W hitter reads it as a
+            # single. Reserve its full cost in the grid's hit budget.
+            hits = {}
+            for h in platoon.HANDS:
+                cell = ctx.cell_league(hand, h)
+                hr = split[h][HR]
+                needed = max(_deviation(hr, cell["HR_per_PA"])[0],
+                             _n_hr_target(hr, cell, ctx.weak_share[hand, h]))
+                hits[h] = {"H": cell["H_per_PA"] / 2 + needed / 216}
+            moved += splits.respect_floors(split, shares, hits)
         targets, side_warnings, lost = {}, {}, 0.0
         for h in platoon.HANDS:
             r = split[h]
@@ -673,11 +752,12 @@ def generate_advanced_pitcher_card(
             targets[h] = pitcher_targets_from_rates(
                 r[WALK], r[SO], r[HR], r["H"], ctx.cell_league(hand, h),
                 side_warnings[f"{h}HB"], weak_share=ctx.weak_share[(hand, h)],
+                reserve_homers=bool(observed), extra_bases=r if observed else None,
                 overflow=overflow, pa=shares[h] * tbf)
             lost += shares[h] * sum(overflow)
-        return targets, side_warnings, lost
+        return targets, side_warnings, lost, {}, moved
 
-    targets, side_warnings, notes = _fit_split(build)
+    targets, side_warnings, notes, _ = _fit_split(build, observed)
     name = stats.get("name", "UNKNOWN").upper()
     display = _pitching_display_stats(stats)
     header = ratings.pitcher_header_lines(stats, fielding_rating)
@@ -1420,7 +1500,7 @@ _MAX_RE = re.compile(r"as many outs")
 def _batting_display_stats(stats: dict) -> dict:
     h = hits_from_stats(stats)
     ab = stats.get("AB", 0)
-    out = {"BA": round(h / ab, 3) if ab else 0.0, "AB": ab}
+    out = {"BA": round(h / ab, 3) if ab else None, "AB": ab}
     missing = set(stats.get("missing") or ())
     for key in ("2B", "3B", "HR", "RBI", "BB", "SO", "SB", "CS"):
         # an unrecorded count prints '-', not a misleading 0
@@ -1428,7 +1508,7 @@ def _batting_display_stats(stats: dict) -> dict:
     tb = (h - stats.get("2B", 0) - stats.get("3B", 0) - stats.get("HR", 0)
           + 2 * stats.get("2B", 0) + 3 * stats.get("3B", 0) + 4 * stats.get("HR", 0))
     obp_den = ab + stats.get("BB", 0) + stats.get("HBP", 0) + stats.get("SF", 0)
-    out["SLG"] = round(tb / ab, 3) if ab else 0.0
+    out["SLG"] = round(tb / ab, 3) if ab else None
     out["OBP"] = round((h + stats.get("BB", 0) + stats.get("HBP", 0)) / obp_den, 3) \
         if obp_den else 0.0
     return out
